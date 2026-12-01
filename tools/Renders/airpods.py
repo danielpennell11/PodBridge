@@ -23,11 +23,12 @@ from mathutils.bvhtree import BVHTree
 MODELS = {
     # AirPods (1st and 2nd generation): small round head, long thin stem, no eartip; tall case.
     "0220": dict(
-        head_r=0.84, head_scale=(0.95, 0.95, 0.86), bulge=(0.20, -0.06, -0.10), bulge_r=0.46,
-        stem_len=1.75, stem_r=0.25, stem_tilt=0, stem_x=0.02, tip=False, vent=None, ear_grille=(0.17, 0.22),
-        pose=dict(yaw=-48, tilt=0, gap=0.80), neck_k=1.9, sensor=False,
+        head_r=0.80, head_scale=(1.0, 0.96, 0.84), bulge=(0.34, -0.02, -0.08), bulge_r=0.50,
+        stem_len=2.05, stem_r=0.25, stem_tilt=0, stem_x=0.42, neck_k=1.15, shoulder=(-0.18, 1.55),
+        tip=False, vent=(0.07, 0.20), vent_at=(-0.30, 0.05), ear_grille=None, sensor=False,
+        classic_details=True, pose=dict(yaw=0, tilt=0, gap=1.0), notch=True,
         case_w=4.43, case_d=2.13, case_h=5.35, case_r=1.30, edge_r=0.95, lanyard=False, split=0.74,
-        case_bud=dict(x=0.95, z=0.30, yaw=8, tilt=4, scale=1.12),
+        case_bud=dict(x=1.0, z=0.62, yaw=0, tilt=0, scale=1.0),
     ),
     # AirPods (3rd generation): Pro-like head without an eartip, short stem; wide, round case.
     "1320": dict(
@@ -351,6 +352,13 @@ def build_bud(name, p, mats, mirror=False):
     neck.radius = p["stem_r"] * p.get("neck_k", 1.55)
     neck.size_x, neck.size_y, neck.size_z = 1.0, 0.9, 2.0
 
+    if p.get("shoulder"):
+        # the stem rises and curves into the head (classic AirPods) instead of meeting its underside
+        sz, sk = p["shoulder"]
+        sh = mb.elements.new(type="BALL")
+        sh.co = (-s * sx_off, 0.06, sz)
+        sh.radius = p["stem_r"] * sk
+
     meta = link(bpy.data.objects.new(name + "MetaObj", mb))
     body = mesh_from(meta, name)
     body.data.materials.append(mats["plastic"])
@@ -369,7 +377,7 @@ def build_bud(name, p, mats, mirror=False):
         tip = build_eartip(name + "Tip", p, mats)
         tip.matrix_world = Matrix.Translation(base_pt - d * 0.20) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
         parts.append(tip)
-    else:
+    elif p.get("ear_grille"):
         d2 = Vector((s * 1.0, -1.7, -0.15)).normalized()
         sp, sn = on_surface(tree, Vector((s * 0.2, -0.05, -0.1)) + d2 * 3, -d2)
         parts.append(decal(name + "Speaker", mats["grille"], sp, sn, p["ear_grille"], sink=0.035, spin=s * 20))
@@ -377,11 +385,18 @@ def build_bud(name, p, mats, mirror=False):
     # Black mesh vent on top of the head, and the skin-detect sensor on the outer face.
     vent = p.get("vent", (0.16, 0.34))
     if vent:
-        pt, n = on_surface(tree, (s * -0.06, -0.38, 3.0), (0, 0, -1))
-        parts.append(decal(name + "Vent", mats["grille"], pt, n, vent, sink=0.03, spin=s * 32))
+        vx, vy = p.get("vent_at", (-0.06, -0.38))
+        pt, n = on_surface(tree, (s * vx, vy, 3.0), (0, 0, -1))
+        parts.append(decal(name + "Vent", mats["grille"], pt, n, vent, sink=0.04, depth=0.045, spin=0 if "vent_at" in p else s * 32))
     if p.get("sensor", True):
         pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
         parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
+
+    if p.get("classic_details"):
+        pt, n = on_surface(tree, (s * 0.38, -3, -0.02), (0, 1, 0))
+        parts.append(decal(name + "Dot", mats["dark"], pt, n, (0.075, 0.075), sink=0.03, depth=0.04))
+        pt, n = on_surface(tree, (-s * (p["stem_x"] - 0.12), -3, -0.78), (0, 1, 0))
+        parts.append(decal(name + "Pin", mats["dark"], pt, n, (0.025, 0.025), sink=0.02, depth=0.03))
 
     # Chrome tip on the stem with the mic slot.
     bottom = Vector((-s * sx_off, 0.10, -0.55 - p["stem_len"]))
@@ -390,7 +405,12 @@ def build_bud(name, p, mats, mirror=False):
         pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
         parts.append(decal(name + "Cap", mats["chrome"], pt, n, (0.2, 0.13), sink=0.04, depth=0.05))
         parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.17, 0.075), sink=0.025, depth=0.04))
-    parts.append(decal(name + "MicSlot", mats["grille"], pt2, n2, (0.12, 0.042), sink=0.03, depth=0.04))
+    if not p.get("classic_details"):
+        parts.append(decal(name + "MicSlot", mats["grille"], pt2, n2, (0.12, 0.042), sink=0.03, depth=0.04))
+    elif mats.get("stylised"):
+        # the steel end cap, drawn as a fine seam line just above the foot of the stem
+        pt3, n3 = on_surface(tree, bottom + Vector((0, -1.0, 0.28)), (0, 1, 0))
+        parts.append(decal(name + "Seam", mats["dark"], pt3, n3, (0.17, 0.012), sink=0.02, depth=0.03))
 
     root = link(bpy.data.objects.new(name + "Root", None))
     for o in parts:
@@ -542,6 +562,9 @@ def build_case(p, mats, open_angle=0.0, buds=None):
     pt, n = on_surface(tree, (0, -5, split * 0.62), (0, 1, 0))
     if p.get("led", True):
         parts.append(decal("Led", mats["led"], pt, n, (0.075, 0.075), depth=0.02, sink=0.012))
+    if p.get("notch"):
+        pt, n = on_surface(tree, (0, -5, split - 0.16), (0, 1, 0))
+        parts.append(decal("Notch", mats["plastic"], pt, n, (0.62, 0.075), depth=0.06, sink=0.035))
     if p["lanyard"]:
         pt, n = on_surface(tree, (5, 0, split * 0.75), (-1, 0, 0))
         parts.append(decal("Loop", mats["chrome"], pt, n, (0.06, 0.32), depth=0.03, sink=0.02))

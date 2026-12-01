@@ -24,21 +24,23 @@ MODELS = {
     # AirPods (1st and 2nd generation): small round head, long thin stem, no eartip; tall case.
     "0220": dict(
         head_r=0.80, head_scale=(1.0, 0.92, 0.90), bulge=(0.26, -0.05, -0.06), bulge_r=0.50,
-        stem_len=1.85, stem_r=0.24, stem_tilt=3, tip=False, vent=None, ear_grille=(0.20, 0.30),
+        stem_len=1.85, stem_r=0.24, stem_tilt=3, tip=False, vent=None, ear_grille=(0.15, 0.22),
         case_w=4.43, case_d=2.13, case_h=5.35, case_r=1.30, edge_r=0.95, lanyard=False, split=0.74,
         case_bud=dict(x=0.95, z=0.30, yaw=8, tilt=4, scale=1.12),
     ),
     # AirPods (3rd generation): Pro-like head without an eartip, short stem; wide, round case.
     "1320": dict(
         head_r=0.92, head_scale=(1.0, 0.92, 0.88), bulge=(0.42, -0.10, -0.16), bulge_r=0.62,
-        stem_len=1.30, stem_r=0.26, stem_tilt=4, tip=False, vent=(0.12, 0.26), ear_grille=(0.24, 0.36),
+        stem_len=1.30, stem_r=0.26, stem_tilt=4, tip=False, vent=(0.10, 0.22), ear_grille=(0.17, 0.25),
         case_w=5.44, case_d=2.14, case_h=4.64, case_r=1.75, edge_r=0.98, lanyard=False,
+        case_bud=dict(yaw=4, tilt=8),
     ),
     # AirPods 4 (with or without noise cancellation): like the 3rd generation with a shorter stem; smaller case, hidden light.
     "1920": dict(
         head_r=0.92, head_scale=(1.0, 0.93, 0.89), bulge=(0.42, -0.10, -0.16), bulge_r=0.62,
-        stem_len=1.10, stem_r=0.27, stem_tilt=4, tip=False, vent=(0.12, 0.24), ear_grille=(0.24, 0.36),
+        stem_len=1.10, stem_r=0.27, stem_tilt=4, tip=False, vent=(0.10, 0.20), ear_grille=(0.17, 0.25),
         case_w=5.00, case_d=2.12, case_h=4.62, case_r=1.70, edge_r=0.98, lanyard=False, led=False,
+        case_bud=dict(yaw=4, tilt=8, x=1.3),
     ),
     # AirPods Max (Lightning and USB-C look the same).
     "0A20": dict(kind="max"),
@@ -156,7 +158,7 @@ STYLES = {
                     dark=(0.05, 0.30, 0.75), metal=(0.75, 0.86, 1.0), led=(0.25, 0.85, 0.40), width=2.2, shadow=0.0),
     # outline drawing: white with fine dark lines and almost no shading
     "line": dict(fill=(1.0, 1.0, 1.0), shade=(0.93, 0.94, 0.96), deep=(0.93, 0.94, 0.96), line=(0.10, 0.11, 0.14),
-                 dark=(0.10, 0.11, 0.14), metal=(0.93, 0.94, 0.96), led=(0.25, 0.85, 0.40), width=1.6, shadow=0.0),
+                 dark=(0.40, 0.42, 0.48), metal=(0.93, 0.94, 0.96), led=(0.25, 0.85, 0.40), width=1.6, shadow=0.0),
 }
 
 
@@ -205,7 +207,7 @@ def style_materials(st):
     dark = flat("Dark", st["dark"])
     metal = flat("Metal", st["metal"])
     return dict(plastic=body, plastic_matte=inner, silicone=body, grille=dark, mesh=dark, dark=dark,
-                chrome=metal, led=flat("Led", st["led"]))
+                chrome=metal, led=flat("Led", st["led"]), stylised=True)
 
 
 def setup_style(scene, res, st):
@@ -343,14 +345,14 @@ def build_bud(name, p, mats, mirror=False):
     stem.size_x, stem.size_y, stem.size_z = 0.06, 0.025, half
     stem.rotation = Euler((math.radians(-p["stem_tilt"]), 0, 0)).to_quaternion()
     neck = mb.elements.new(type="ELLIPSOID")
-    neck.co = (-s * 0.13, 0.10, -0.62)
-    neck.radius = 0.42
-    neck.size_x, neck.size_y, neck.size_z = 1.0, 0.9, 1.6
+    neck.co = (-s * 0.14, 0.11, -0.66)
+    neck.radius = p["stem_r"] * 1.55
+    neck.size_x, neck.size_y, neck.size_z = 1.0, 0.9, 2.0
 
     meta = link(bpy.data.objects.new(name + "MetaObj", mb))
     body = mesh_from(meta, name)
     body.data.materials.append(mats["plastic"])
-    add_mod(body, "SMOOTH", iterations=12, factor=0.6)            # metaball surfaces are slightly lumpy
+    add_mod(body, "SMOOTH", iterations=20, factor=0.6)            # metaball surfaces are slightly lumpy
     add_mod(body, "CORRECTIVE_SMOOTH", iterations=6, factor=0.5)
     apply_all(body)
     smooth(body)
@@ -366,7 +368,9 @@ def build_bud(name, p, mats, mirror=False):
         tip.matrix_world = Matrix.Translation(base_pt - d * 0.20) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
         parts.append(tip)
     else:
-        parts.append(decal(name + "Speaker", mats["grille"], base_pt, base_n, p["ear_grille"], sink=0.03, spin=s * 20))
+        d2 = Vector((s * 1.0, -1.7, -0.15)).normalized()
+        sp, sn = on_surface(tree, Vector((s * 0.2, -0.05, -0.1)) + d2 * 3, -d2)
+        parts.append(decal(name + "Speaker", mats["grille"], sp, sn, p["ear_grille"], sink=0.035, spin=s * 20))
 
     # Black mesh vent on top of the head, and the skin-detect sensor on the outer face.
     vent = p.get("vent", (0.16, 0.34))
@@ -378,11 +382,12 @@ def build_bud(name, p, mats, mirror=False):
 
     # Chrome tip on the stem with the mic slot.
     bottom = Vector((-s * 0.12, 0.10, -0.55 - p["stem_len"]))
-    pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
-    parts.append(decal(name + "Cap", mats["chrome"], pt, n, (0.2, 0.13), sink=0.04, depth=0.05))
     pt2, n2 = on_surface(tree, bottom + Vector((0, -1.0, 0.25)), (0, 1, 0))
-    parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.17, 0.075), sink=0.025, depth=0.04))
-    parts.append(decal(name + "MicSlot", mats["grille"], pt2, n2, (0.12, 0.042), sink=0.012, depth=0.04))
+    if not mats.get("stylised"):
+        pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
+        parts.append(decal(name + "Cap", mats["chrome"], pt, n, (0.2, 0.13), sink=0.04, depth=0.05))
+        parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.17, 0.075), sink=0.025, depth=0.04))
+    parts.append(decal(name + "MicSlot", mats["grille"], pt2, n2, (0.12, 0.042), sink=0.03, depth=0.04))
 
     root = link(bpy.data.objects.new(name + "Root", None))
     for o in parts:
@@ -744,50 +749,61 @@ def tube(name, pts, radius, mat):
 
 
 def build_max(mats):
-    """AirPods Max: two rounded-rectangle ear cups with cushions, telescoping steel arms, a steel frame and mesh canopy."""
+    """AirPods Max: slim rounded-rectangle ear cups with their cushions, telescoping steel arms, and a headband
+    made of two steel rails with the mesh canopy slung between them."""
     parts = []
-    cup_x, cup_h = 7.3, 7.0
+    cup_x, cup_h, cup_t = 7.3, 7.0, 2.0
     for sx in (-1, 1):
-        cup = rounded_box(f"Cup{sx}", 5.6, 2.5, cup_h, 2.3, 0.9)
+        cup = rounded_box(f"Cup{sx}", 5.6, cup_t, cup_h, 2.3, 0.75)
         cup.location = (sx * cup_x, 0, 0)          # mesh is centred on its origin
         cup.rotation_euler = (0, 0, math.radians(90))
         cup.data.materials.append(mats["plastic"])
         clean_normals(cup)
-        cushion = rounded_box(f"Cushion{sx}", 5.3, 2.1, cup_h - 0.4, 2.15, 0.95)
-        cushion.location = (sx * (cup_x - 2.05), 0, 0)
+        # the cushion sits flush against the inner face, a little smaller than the cup
+        cushion_t = 1.6
+        cushion = rounded_box(f"Cushion{sx}", 5.0, cushion_t, cup_h - 0.6, 2.05, 0.7)
+        cushion.location = (sx * (cup_x - cup_t / 2 - cushion_t / 2 + 0.05), 0, 0)
         cushion.rotation_euler = (0, 0, math.radians(90))
-        cushion.data.materials.append(mats["silicone"])
+        cushion.data.materials.append(mats["plastic_matte"])
         clean_normals(cushion)
-        # telescoping arm out of the top of the cup
         parts += [cup, cushion,
-                  tube(f"Arm{sx}", [(sx * cup_x, 0, cup_h / 2 - 0.3), (sx * cup_x, 0, cup_h / 2 + 2.2)], 0.2, mats["chrome"])]
-    # Digital Crown and noise-control button on the right cup
-    parts.append(tube("Crown", [(cup_x + 0.6, -1.2, cup_h / 2 - 0.15), (cup_x + 0.6, -1.2, cup_h / 2 + 0.35)], 0.42, mats["chrome"]))
-    parts.append(tube("Button", [(cup_x + 0.6, 1.0, cup_h / 2 - 0.1), (cup_x + 0.6, 1.0, cup_h / 2 + 0.12)], 0.32, mats["chrome"]))
+                  tube(f"Arm{sx}", [(sx * cup_x, 0, cup_h / 2 - 0.3), (sx * cup_x, 0, cup_h / 2 + 2.0)], 0.18, mats["chrome"])]
+    # Digital Crown and noise-control button on top of the right cup
+    parts.append(tube("Crown", [(cup_x + 0.35, -1.3, cup_h / 2 - 0.2), (cup_x + 0.35, -1.3, cup_h / 2 + 0.3)], 0.38, mats["chrome"]))
+    parts.append(tube("Button", [(cup_x + 0.35, 1.1, cup_h / 2 - 0.2), (cup_x + 0.35, 1.1, cup_h / 2 + 0.1)], 0.26, mats["chrome"]))
 
-    # steel frame: two parallel arches; canopy: a band slung just underneath them
-    top_z = cup_h / 2 + 2.2
+    top_z = cup_h / 2 + 2.0
     apex = 15.2 - cup_h / 2
     cz = (cup_x ** 2 + top_z ** 2 - apex ** 2) / (2 * (top_z - apex))
     radius = apex - cz
-    arch = arc_points(radius, cz, cup_x, top_z)
-    for y in (-1.85, 1.85):
-        parts.append(tube(f"Frame{y}", [(x, y, z) for x, z in arch], 0.16, mats["chrome"]))
-    parts.append(tube("Joint", [(-cup_x, -1.85, top_z), (-cup_x, 1.85, top_z)], 0.2, mats["chrome"]))
-    parts.append(tube("Joint2", [(cup_x, -1.85, top_z), (cup_x, 1.85, top_z)], 0.2, mats["chrome"]))
-    inner = arc_points(radius - 0.9, cz, cup_x - 0.4, top_z - 0.3, steps=72)[6:-6]
+    arch = arc_points(radius, cz, cup_x, top_z, steps=96)
+    for y in (-1.9, 1.9):
+        parts.append(tube(f"Rail{y}", [(x, y, z) for x, z in arch], 0.15, mats["chrome"]))
+    for sx in (-1, 1):
+        parts.append(tube(f"Yoke{sx}", [(sx * cup_x, -1.9, top_z), (sx * cup_x, 1.9, top_z)], 0.17, mats["chrome"]))
+
+    # canopy: follows the rails, sagging a little toward the middle, ends tucked into the yokes
     me = bpy.data.meshes.new("Canopy")
     bm = bmesh.new()
-    rows = [[bm.verts.new((x, y, z)) for x, z in inner] for y in (-1.7, 1.7)]
-    for i in range(len(inner) - 1):
+    n = len(arch)
+    rows = []
+    for y in (-1.75, 1.75):
+        row = []
+        for i, (x, z) in enumerate(arch):
+            t = i / (n - 1)
+            sag = 0.55 * math.sin(math.pi * t)            # deepest at the top of the arch
+            r = math.hypot(x, z - cz)
+            k = (r - sag) / r
+            row.append(bm.verts.new((x * k, y, cz + (z - cz) * k)))
+        rows.append(row)
+    for i in range(n - 1):
         bm.faces.new((rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]))
     bm.to_mesh(me)
     bm.free()
     canopy = link(bpy.data.objects.new("Canopy", me))
-    add_mod(canopy, "SOLIDIFY", thickness=0.12)
-    add_mod(canopy, "SUBSURF", levels=1, render_levels=1)
+    add_mod(canopy, "SOLIDIFY", thickness=0.1)
     apply_all(canopy)
-    canopy.data.materials.append(mats["silicone"])
+    canopy.data.materials.append(mats["plastic_matte"])
     smooth(canopy)
     parts.append(canopy)
     return parts

@@ -132,12 +132,32 @@ internal static class Startup
         }
     }
 
+    static string Command => $"\"{Environment.ProcessPath}\"";
+
+    /// <summary>If start-with-Windows is on but points at an old copy (e.g. before installing), point it here.</summary>
+    public static void Repair()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (k?.GetValue(Name) is string cmd && !string.Equals(cmd, Command, StringComparison.OrdinalIgnoreCase))
+            {
+                k.SetValue(Name, Command);
+                Log.Event($"Start with Windows now points to {Environment.ProcessPath} (was {cmd}).");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Couldn't check start-with-Windows: " + ex.Message);
+        }
+    }
+
     public static void Set(bool on)
     {
         try
         {
             using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (on) k.SetValue(Name, $"\"{Environment.ProcessPath}\"");
+            if (on) k.SetValue(Name, Command);
             else k.DeleteValue(Name, false);
         }
         catch (Exception ex)

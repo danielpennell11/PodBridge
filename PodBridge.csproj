@@ -13,13 +13,21 @@
     <Version>0.4.6</Version>
     <ApplicationIcon>PodBridge.ico</ApplicationIcon>
 
-    <!-- One self-contained .exe: no .NET runtime needed on the machine that runs it -->
+    <!-- Self-contained: no .NET runtime needed on the machine that runs it.
+         Not single-file, so Velopack can ship small delta updates. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- The release workflow passes -p:UpdateUrl=https://github.com/<owner>/<repo>; local builds leave it empty (no updates). -->
+  <ItemGroup Condition="'$(UpdateUrl)' != ''">
+    <AssemblyMetadata Include="UpdateUrl" Value="$(UpdateUrl)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
 
 </Project>

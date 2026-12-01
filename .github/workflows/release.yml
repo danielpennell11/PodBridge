@@ -1,0 +1,65 @@
+# Builds PodBridge and publishes it as a GitHub release whenever the <Version> in
+# PodBridge.csproj changes on main. Installed copies pick the release up automatically.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VPK_VERSION: 1.2.161   # keep in step with the Velopack package in PodBridge.csproj
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content PodBridge.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if (-not $v) { throw "No <Version> in PodBridge.csproj" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          gh release view "v$v" --repo "$env:GITHUB_REPOSITORY" *> $null
+          $exists = $LASTEXITCODE -eq 0
+          "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if ($exists) { Write-Host "v$v is already released - bump <Version> to publish a new one." }
+          $global:LASTEXITCODE = 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.ver.outputs.exists == 'false'
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        if: steps.ver.outputs.exists == 'false'
+        run: dotnet publish PodBridge.csproj -c Release -o publish "-p:UpdateUrl=${{ github.server_url }}/${{ github.repository }}"
+
+      - name: Package and publish
+        if: steps.ver.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = '${{ steps.ver.outputs.version }}'
+          $repo = '${{ github.server_url }}/${{ github.repository }}'
+          dotnet tool install -g vpk --version $env:VPK_VERSION
+          # Fetch the previous release so this one can include a small delta update.
+          vpk download github --repoUrl $repo --token $env:GH_TOKEN
+          vpk pack --packId PodBridge --packVersion $v --packDir publish --mainExe PodBridge.exe `
+                   --packTitle PodBridge --packAuthors PodBridge --icon PodBridge.ico
+          vpk upload github --repoUrl $repo --token $env:GH_TOKEN --publish `
+                   --releaseName "PodBridge $v" --tag "v$v"
+        env:
+          GH_TOKEN: ${{ github.token }}

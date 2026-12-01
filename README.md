@@ -1,12 +1,26 @@
-# PodBridge 0.4
+# PodBridge
 
 A small Windows tray app that makes AirPods behave more like they do on a Mac.
 
-## Build / update
+## Install
 
-1. Exit the running PodBridge (tray › Exit).
-2. Double-click **build.cmd**. It produces `dist\PodBridge.exe`.
-3. Run it. Your v0.1 settings carry over: your learned Pro 3s become the first device.
+Download **PodBridge-win-Setup.exe** from the latest release on the repo's GitHub **Releases** page and run it.
+It installs to `%LocalAppData%\PodBridge`, adds a Start menu shortcut and an uninstaller (Settings › Apps), and starts PodBridge.
+Your settings and images in `%AppData%\PodBridge` carry over. If you used the old `dist\PodBridge.exe`, quit it first and delete it.
+
+## Updates
+
+PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks GitHub for a newer release and downloads it in the background.
+It installs the update (a quick restart) as soon as no AirPods are connected and no PodBridge window is open.
+The tray menu shows **Check for Updates**, or **Restart to update to x.y.z** once one is downloaded.
+
+### Publishing a new version
+
+1. Change the code and raise `<Version>` in `PodBridge.csproj` (e.g. 0.4.6 → 0.4.7).
+2. Commit and push to `main`.
+
+GitHub Actions (`.github/workflows/release.yml`) builds it, packages it with [Velopack](https://velopack.io) and publishes release `v0.4.7`.
+Pushes that don't change `<Version>` don't publish anything. `build.cmd` makes a local test copy in `dist\` that never updates itself.
 
 ## What's new in 0.4
 

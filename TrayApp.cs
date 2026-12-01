@@ -25,6 +25,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     LogForm? _logForm;
     CalibrationForm? _calibration;
     SettingsForm? _settingsForm;
+    readonly Updater _updater = new();
 
     // Pair learning: a model must win several times in a row while one unknown pair is connected.
     readonly Dictionary<string, int> _learnVotes = new(StringComparer.OrdinalIgnoreCase);
@@ -106,6 +107,11 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         _dutyTick.Start();
         ApplyHotkey();
         UpdateUi();
+
+        // Install downloaded updates only while no AirPods are connected and no window is open.
+        _updater.CanRestartNow = () => !_devices.Any(d => d.Connected) && !_popup.Visible && !_flyout.Visible
+            && (_settingsForm == null || _settingsForm.IsDisposed);
+        _updater.ExitApp = () => { _s.Save(); ExitThread(); };
     }
 
     void Post(Action a)
@@ -141,6 +147,11 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         _menu.Items.Add("Scan Log…", null, (_, _) => ShowLog());
+        if (_updater.Ready is { } ready)
+            _menu.Items.Add($"Restart to update to {ready.Version}", null, (_, _) => _updater.InstallNow());
+        else if (_updater.Enabled)
+            _menu.Items.Add("Check for Updates", null, async (_, _) =>
+                _tray.ShowBalloonTip(4000, "PodBridge", await _updater.CheckAsync(), ToolTipIcon.Info));
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Quit PodBridge", null, (_, _) => ExitThread());
     }

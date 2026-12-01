@@ -1,15 +1,16 @@
 @echo off
+rem Local test build only. Real releases are built by GitHub (see README "Updates").
+rem This copy has no update address, so it never updates itself.
 setlocal
 cd /d "%~dp0"
 where dotnet >nul 2>nul
 if errorlevel 1 (
   echo The .NET SDK isn't installed. Install it with:
   echo     winget install Microsoft.DotNet.SDK.8
-  echo then run this file again.
   pause
   exit /b 1
 )
-echo Building PodBridge...
+echo Building a local test copy of PodBridge...
 dotnet publish PodBridge.csproj -c Release -o "%~dp0dist"
 if errorlevel 1 (
   echo.
@@ -19,5 +20,4 @@ if errorlevel 1 (
 )
 echo.
 echo Done: "%~dp0dist\PodBridge.exe"
-start "" "%~dp0dist"
 pause

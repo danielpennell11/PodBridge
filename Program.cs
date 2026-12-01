@@ -1,3 +1,5 @@
+using Velopack;
+
 namespace PodBridge;
 
 internal static class Program
@@ -5,6 +7,11 @@ internal static class Program
     [STAThread]
     static void Main()
     {
+        // Must run first: lets the installer/updater/uninstaller call into PodBridge and exit straight away.
+        VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => Startup.Set(false))
+            .Run();
+
         using var mutex = new Mutex(true, "PodBridge.SingleInstance", out bool createdNew);
         if (!createdNew)
         {
@@ -19,6 +26,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        if (Updater.IsInstalledCopy) Startup.Repair();
         Application.ThreadException += (_, e) => Log.Event("Unexpected error: " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Event("Fatal error: " + e.ExceptionObject);
         try

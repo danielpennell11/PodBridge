@@ -10,7 +10,7 @@
     <AssemblyName>PodBridge</AssemblyName>
     <RootNamespace>PodBridge</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
     <ApplicationIcon>PodBridge.ico</ApplicationIcon>
 
     <!-- Self-contained: no .NET runtime needed on the machine that runs it.

@@ -23,8 +23,9 @@ from mathutils.bvhtree import BVHTree
 MODELS = {
     # AirPods (1st and 2nd generation): small round head, long thin stem, no eartip; tall case.
     "0220": dict(
-        head_r=0.80, head_scale=(1.0, 0.92, 0.90), bulge=(0.26, -0.05, -0.06), bulge_r=0.50,
-        stem_len=1.85, stem_r=0.24, stem_tilt=3, tip=False, vent=None, ear_grille=(0.15, 0.22),
+        head_r=0.84, head_scale=(0.95, 0.95, 0.86), bulge=(0.20, -0.06, -0.10), bulge_r=0.46,
+        stem_len=1.75, stem_r=0.25, stem_tilt=0, stem_x=0.02, tip=False, vent=None, ear_grille=(0.17, 0.22),
+        pose=dict(yaw=-48, tilt=0, gap=0.80), neck_k=1.9, sensor=False,
         case_w=4.43, case_d=2.13, case_h=5.35, case_r=1.30, edge_r=0.95, lanyard=False, split=0.74,
         case_bud=dict(x=0.95, z=0.30, yaw=8, tilt=4, scale=1.12),
     ),
@@ -340,13 +341,14 @@ def build_bud(name, p, mats, mirror=False):
     # stem: a rounded box, leaning a little toward the face
     stem = mb.elements.new(type="CUBE")
     half = p["stem_len"] / 2
-    stem.co = (-s * 0.14, 0.12, -0.62 - half)
+    sx_off = p.get("stem_x", 0.14)
+    stem.co = (-s * sx_off, 0.12, -0.62 - half)
     stem.radius = p["stem_r"]
     stem.size_x, stem.size_y, stem.size_z = 0.06, 0.025, half
     stem.rotation = Euler((math.radians(-p["stem_tilt"]), 0, 0)).to_quaternion()
     neck = mb.elements.new(type="ELLIPSOID")
-    neck.co = (-s * 0.14, 0.11, -0.66)
-    neck.radius = p["stem_r"] * 1.55
+    neck.co = (-s * sx_off, 0.11, -0.66)
+    neck.radius = p["stem_r"] * p.get("neck_k", 1.55)
     neck.size_x, neck.size_y, neck.size_z = 1.0, 0.9, 2.0
 
     meta = link(bpy.data.objects.new(name + "MetaObj", mb))
@@ -377,11 +379,12 @@ def build_bud(name, p, mats, mirror=False):
     if vent:
         pt, n = on_surface(tree, (s * -0.06, -0.38, 3.0), (0, 0, -1))
         parts.append(decal(name + "Vent", mats["grille"], pt, n, vent, sink=0.03, spin=s * 32))
-    pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
-    parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
+    if p.get("sensor", True):
+        pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
+        parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
 
     # Chrome tip on the stem with the mic slot.
-    bottom = Vector((-s * 0.12, 0.10, -0.55 - p["stem_len"]))
+    bottom = Vector((-s * sx_off, 0.10, -0.55 - p["stem_len"]))
     pt2, n2 = on_surface(tree, bottom + Vector((0, -1.0, 0.25)), (0, 1, 0))
     if not mats.get("stylised"):
         pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
@@ -820,13 +823,15 @@ def shot_max(scene, mats, azimuth, elevation, margin):
 def shot_buds(p, mats, scene, tray=False):
     roots = []
     allparts = []
-    gapx = 0.74
+    pose = dict(yaw=26, tilt=7, gap=0.74) | p.get("pose", {})
+    gapx = pose["gap"]
     for i, (x, mirror) in enumerate(((-gapx, True), (gapx, False))):
         root, parts = build_bud(f"Bud{i}", p, mats, mirror=mirror)
-        # eartips out to the sides, each bud turned toward the camera, stems leaning in slightly
-        yaw = -26 if mirror else 26
+        # ear side out, each bud turned toward the camera, stems leaning in slightly
+        yaw = -pose["yaw"] if mirror else pose["yaw"]
+        tilt = pose["tilt"] if mirror else -pose["tilt"]
         root.matrix_world = (Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
-                             @ Matrix.Rotation(math.radians(7 if mirror else -7), 4, "Y"))
+                             @ Matrix.Rotation(math.radians(tilt), 4, "Y"))
         roots.append(root)
         allparts += parts
     bpy.context.view_layer.update()

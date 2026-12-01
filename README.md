@@ -46,7 +46,7 @@ PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks 
 
 ## Images
 
-PodBridge comes with images for AirPods Pro 2 (USB-C) and AirPods Pro 3, used automatically for those models. Other models get simple drawings until you choose your own.
+PodBridge comes with minimal line-drawing images for AirPods Pro 2 (USB-C) and AirPods Pro 3, used automatically for those models. Other models get simple drawings until you choose your own.
 
 ### Your own images
 

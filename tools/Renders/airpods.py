@@ -123,6 +123,110 @@ def materials():
     )
 
 
+# ---------------------------------------------------------------------------------------------
+# Illustrated styles: flat toon fills (EEVEE "Shader to RGB" + a constant ramp) with Freestyle outlines.
+
+STYLES = {
+    # white fills, one cool shadow tone, slate outlines
+    "flat": dict(fill=(0.97, 0.97, 0.98), shade=(0.80, 0.84, 0.90), deep=(0.66, 0.71, 0.80), line=(0.16, 0.19, 0.25),
+                 dark=(0.20, 0.22, 0.28), metal=(0.80, 0.83, 0.88), led=(0.25, 0.85, 0.40), width=2.2, shadow=0.16),
+    # PodBridge blue duotone, matching the app icon
+    "duotone": dict(fill=(0.93, 0.96, 1.0), shade=(0.66, 0.80, 0.99), deep=(0.45, 0.65, 0.97), line=(0.02, 0.36, 0.86),
+                    dark=(0.05, 0.30, 0.75), metal=(0.75, 0.86, 1.0), led=(0.25, 0.85, 0.40), width=2.2, shadow=0.0),
+    # outline drawing: white with fine dark lines and almost no shading
+    "line": dict(fill=(1.0, 1.0, 1.0), shade=(0.93, 0.94, 0.96), deep=(0.93, 0.94, 0.96), line=(0.10, 0.11, 0.14),
+                 dark=(0.10, 0.11, 0.14), metal=(0.93, 0.94, 0.96), led=(0.25, 0.85, 0.40), width=1.6, shadow=0.0),
+}
+
+
+def toon(name, fill, shade, deep):
+    """Three flat tones picked by how much light the surface gets."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n)
+    out = nt.nodes["Material Output"]
+    dif = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    s2r = nt.nodes.new("ShaderNodeShaderToRGB")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    el = ramp.color_ramp.elements
+    el[0].position, el[0].color = 0.0, (*deep, 1)
+    el[1].position, el[1].color = 0.18, (*shade, 1)
+    e3 = el.new(0.42)
+    e3.color = (*fill, 1)
+    em = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(dif.outputs["BSDF"], s2r.inputs["Shader"])
+    nt.links.new(s2r.outputs["Color"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return m
+
+
+def flat(name, color):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n)
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*color, 1)
+    nt.links.new(em.outputs["Emission"], nt.nodes["Material Output"].inputs["Surface"])
+    return m
+
+
+def style_materials(st):
+    body = toon("Body", st["fill"], st["shade"], st["deep"])
+    inner = toon("Inner", st["shade"], st["deep"], st["deep"])
+    dark = flat("Dark", st["dark"])
+    metal = flat("Metal", st["metal"])
+    return dict(plastic=body, plastic_matte=inner, silicone=body, grille=dark, mesh=dark, dark=dark,
+                chrome=metal, led=flat("Led", st["led"]))
+
+
+def setup_style(scene, res, st):
+    for engine in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        try:
+            scene.render.engine = engine
+            break
+        except TypeError:
+            pass
+    scene.render.film_transparent = True
+    scene.render.resolution_x, scene.render.resolution_y = res
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "Standard"   # flat colours must come out exactly as set
+    scene.eevee.taa_render_samples = 64
+    sun = bpy.data.lights.new("Sun", "SUN")
+    sun.energy = 3.0
+    sun.angle = math.radians(8)
+    o = link(bpy.data.objects.new("Sun", sun))
+    o.rotation_euler = (Vector((0, 0, 0)) - Vector((-5, -7, 9))).to_track_quat("-Z", "Y").to_euler()
+    world = bpy.data.worlds.new("World")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.6
+    # outlines
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = max(1.3, st["width"] * res[0] / 800)   # small images still need a visible line
+    fs = scene.view_layers[0].freestyle_settings
+    fs.crease_angle = math.radians(120)
+    ls = fs.linesets[0] if fs.linesets else fs.linesets.new("Lines")
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = True
+    ls.select_external_contour = True
+    if ls.linestyle is None:
+        ls.linestyle = bpy.data.linestyles.new("Outline")
+    ls.linestyle.color = st["line"]
+    ls.linestyle.thickness = 1.0
+
+
 def mesh_from(obj, name):
     """Freezes an object (metaball, modifiers) into a plain mesh object."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -225,6 +329,7 @@ def build_bud(name, p, mats, mirror=False):
     meta = link(bpy.data.objects.new(name + "MetaObj", mb))
     body = mesh_from(meta, name)
     body.data.materials.append(mats["plastic"])
+    add_mod(body, "SMOOTH", iterations=12, factor=0.6)            # metaball surfaces are slightly lumpy
     add_mod(body, "CORRECTIVE_SMOOTH", iterations=6, factor=0.5)
     apply_all(body)
     smooth(body)
@@ -544,11 +649,11 @@ def frame(scene, objs, margin=1.08):
     cam.data.ortho_scale = max(wv, hv * aspect) * margin
 
 
-def render(scene, path, contact_shadow=False):
+def render(scene, path, contact_shadow=False, shadow_strength=0.28):
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     if contact_shadow:
-        add_contact_shadow(path)
+        add_contact_shadow(path, shadow_strength)
     print("wrote", path)
 
 
@@ -641,34 +746,45 @@ def main():
     ap.add_argument("--models", default=",".join(MODELS))
     ap.add_argument("--shots", default="buds,case,closed,tray")
     ap.add_argument("--samples", type=int, default=256)
+    ap.add_argument("--style", default="photo", help="photo, " + ", ".join(STYLES))
     args = ap.parse_args(argv)
+    st = STYLES.get(args.style)
+
+    def setup(scene, res):
+        if st:
+            setup_style(scene, res, st)
+        else:
+            setup_render(scene, res, args.samples)
 
     for model in args.models.split(","):
         p = MODELS[model]
         os.makedirs(os.path.join(args.out, model), exist_ok=True)
         for shot in args.shots.split(","):
             scene = reset_scene()
-            mats = materials()
+            mats = style_materials(st) if st else materials()
             shadow = False
             if shot == "buds":
-                setup_render(scene, (800, 660), args.samples)
+                setup(scene, (800, 660))
                 shot_buds(p, mats, scene)
                 name = "buds.png"
             elif shot == "tray":
-                setup_render(scene, (256, 230), args.samples)
+                setup(scene, (256, 230))
                 shot_buds(p, mats, scene, tray=True)
                 name = "tray.png"
             elif shot == "closed":
-                setup_render(scene, (800, 800), args.samples)
+                setup(scene, (800, 800))
                 shot_closed(p, mats, scene)
                 name = "case-closed.png"
                 shadow = True
             else:
-                setup_render(scene, (900, 900), args.samples)
+                setup(scene, (900, 900))
                 shot_open(p, mats, scene)
                 name = "case.png"
                 shadow = True
-            render(scene, os.path.abspath(os.path.join(args.out, model, name)), contact_shadow=shadow)
+            if st:
+                shadow = shadow and st["shadow"] > 0
+            render(scene, os.path.abspath(os.path.join(args.out, model, name)), contact_shadow=shadow,
+                   shadow_strength=st["shadow"] if st else 0.28)
 
 
 main()

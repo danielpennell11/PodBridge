@@ -12,8 +12,9 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
 
 ## Built-in AirPods images
 - `Assets/Devices/<model>/{buds,case,case-closed,tray}.png` are embedded and used for any pair of that model unless the user chose their own image (`ImageStore.AddBuiltIn`; Settings shows Reset to go back).
-- They are original Blender renders made by `tools/Renders/airpods.py` (never ship Apple's product photos). Re-render with Blender 5 from the repo root, with the OCIO variable cleared so Blender uses its own colour config:
-  `env -u OCIO "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b -P tools/Renders/airpods.py -- --out Assets/Devices`
+- They are original Blender renders made by `tools/Renders/airpods.py` (never ship Apple's product photos), in the minimal **line** style (white fills, fine dark outlines). Re-render with Blender 5 from the repo root, with the OCIO variable cleared so Blender uses its own colour config:
+  `env -u OCIO "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b -P tools/Renders/airpods.py -- --out Assets/Devices --style line`
+- `--style` also takes `flat`, `duotone` (blue, matches the app icon) or `photo` (realistic Cycles render); the user chose `line`.
 - Model shapes are parameters in `MODELS` at the top of that script; add a model there to add its images.
 
 ## Releases and auto-update

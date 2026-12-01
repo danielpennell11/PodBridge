@@ -27,6 +27,7 @@ MODELS = {
         stem_len=2.05, stem_r=0.25, stem_tilt=0, stem_x=0.42, neck_k=1.15, shoulder=(-0.18, 1.55),
         tip=False, vent=(0.07, 0.20), vent_at=(-0.30, 0.05), ear_grille=None, sensor=False,
         classic_details=True, pose=dict(yaw=0, tilt=0, gap=1.0), notch=True,
+        buds_2d=True,   # the buds themselves are drawn by tools/ClassicArt (see CLAUDE.md)
         case_w=4.43, case_d=2.13, case_h=5.35, case_r=1.30, edge_r=0.95, lanyard=False, split=0.74,
         case_bud=dict(x=1.0, z=0.62, yaw=0, tilt=0, scale=1.0),
     ),
@@ -878,6 +879,8 @@ def shot_open(p, mats, scene):
     buds = []
     allparts = []
     for i, (x, mirror) in enumerate(((-cb["x"], False), (cb["x"], True))):
+        if p.get("buds_2d"):
+            break                      # drawn in 2D and placed on top afterwards
         root, parts = build_bud(f"CaseBud{i}", p, mats, mirror=mirror)
         # stems down into the case, heads tilted so the ear side points inward and forward
         k = cb["scale"]
@@ -893,6 +896,17 @@ def shot_open(p, mats, scene):
     camera(scene, (0, 0, h / 2), 40, 24, ortho=8)
     bpy.context.view_layer.update()
     frame(scene, allparts, 1.1)
+    if p.get("buds_2d"):
+        # where the case's sides and front top edge land in the image, for placing the drawn buds
+        from bpy_extras.object_utils import world_to_camera_view
+        bpy.context.view_layer.update()
+        rx, ry = scene.render.resolution_x, scene.render.resolution_y
+        def px(co):
+            v = world_to_camera_view(scene, scene.camera, Vector(co))
+            return v.x * rx, (1 - v.y) * ry
+        d = p["case_d"]
+        scene["case_anchor"] = dict(left=px((-w / 2, 0, h * 0.45))[0], right=px((w / 2, 0, h * 0.45))[0],
+                                    top=px((0, -d / 2, split))[1])
 
 
 def main():
@@ -946,8 +960,15 @@ def main():
                 shadow = True
             if st:
                 shadow = shadow and st["shadow"] > 0
-            render(scene, os.path.abspath(os.path.join(args.out, model, name)), contact_shadow=shadow,
-                   shadow_strength=st["shadow"] if st else 0.28)
+            if p.get("buds_2d") and shot in ("buds", "tray"):
+                continue                       # drawn by tools/ClassicArt
+            out = os.path.abspath(os.path.join(args.out, model, name))
+            if "case_anchor" in scene:
+                out = out.replace("case.png", "case-nobuds.png")
+                import json
+                with open(out.replace(".png", ".json"), "w") as f:
+                    json.dump(dict(scene["case_anchor"]), f)
+            render(scene, out, contact_shadow=shadow, shadow_strength=st["shadow"] if st else 0.28)
 
 
 main()

@@ -16,6 +16,8 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
   `env -u OCIO "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b -P tools/Renders/airpods.py -- --out Assets/Devices --style line`
 - `--style` also takes `flat`, `duotone` (blue, matches the app icon) or `photo` (realistic Cycles render); the user chose `line`.
 - Model shapes are parameters in `MODELS` at the top of that script (earbuds, cases, and `kind="max"` for AirPods Max); add a model there to add its images.
+- AirPods (1st/2nd gen) are the exception: their buds are 2D vector art from `tools/ClassicArt` (3D blobs couldn't get the J shape). Render the case with Blender first (`--models 0220`), which writes `case-nobuds.png` + `.json`, then
+  `dotnet run --project tools/ClassicArt -- <dir>/0220 <dir>/0220/case-nobuds.png` writes buds.png, tray.png and case.png. Copy those four (not case-nobuds) into Assets/Devices/0220.
 - Models that look identical share images through `ImageStore.LooksLike` (AirPods 2→1, 4 ANC→4, Pro and Pro 2 Lightning→Pro 2 USB-C, Max USB-C→Max). Run PNGs through a lossless optimise after rendering to keep the installer small.
 
 ## Releases and auto-update

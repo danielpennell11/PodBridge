@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.4.6";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -254,6 +254,8 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         if (!hk.Registered)
         {
             Log.Event($"Ctrl+Alt+{HotkeyLetter()} is already used by another app. Pick another letter in Settings › General.");
+            _tray.ShowBalloonTip(8000, "Keyboard shortcut unavailable",
+                $"Another app already uses Ctrl+Alt+{HotkeyLetter()}. Choose a different letter in PodBridge Settings › General.", ToolTipIcon.Warning);
             hk.Dispose();
             return;
         }
@@ -332,6 +334,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     {
         _s.Devices.Remove(d.Profile);
         _devices.Remove(d);
+        if (d.Profile.EndpointName != null) _forgotten.Add(d.Profile.EndpointName);
         _s.Save();
         Log.Event($"Forgot \"{d.Name}\". It will be added again the next time it's connected to this PC.");
         UpdateUi();
@@ -436,6 +439,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
             _audioErrorLogged = true;
             return;
         }
+        LinkAppleEndpoints();
 
         foreach (var d in _devices)
         {
@@ -445,6 +449,76 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
             d.Connected = mine.Any(e => e.Flow == BluetoothAudio.ERender && e.Active);
             if (was != d.Connected) OnConnectionChanged(d);
         }
+    }
+
+    readonly HashSet<string> _sameModelWarned = new(StringComparer.OrdinalIgnoreCase);
+    // Pairs forgotten in Settings aren't re-added until they've disconnected and connected again.
+    readonly HashSet<string> _forgotten = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Windows tags AirPods with Apple's vendor ID and their model, so pairs are matched by model
+    /// whatever they're called: a renamed pair is re-linked, and a newly connected pair is set up
+    /// straight away, without waiting for its Bluetooth broadcast.
+    /// </summary>
+    void LinkAppleEndpoints()
+    {
+        bool Present(string? name) => name != null && _endpoints.Any(e => BluetoothAudio.SameName(e.DeviceName, name));
+        bool Claimed(string name) => _devices.Any(d => BluetoothAudio.SameName(d.Profile.EndpointName, name));
+
+        var apple = _endpoints.Where(e => e.Flow == BluetoothAudio.ERender && e.AppleModel != null)
+            .GroupBy(e => e.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (name: g.Key, model: g.First().AppleModel!, active: g.Any(e => e.Active)));
+
+        bool changed = false;
+        foreach (var (name, model, active) in apple)
+        {
+            if (!active) _forgotten.Remove(name);
+            if (Claimed(name) || _forgotten.Contains(name)) continue;
+            var sameModel = _devices.Where(d => string.Equals(d.Profile.ModelHex, model, StringComparison.OrdinalIgnoreCase)).ToList();
+            var stale = sameModel.Where(d => !Present(d.Profile.EndpointName)).ToList();
+            if (stale.Count == 1)
+            {
+                var d = stale[0];
+                Log.Event(d.Profile.EndpointName == null
+                    ? $"Linked \"{d.Name}\" to Windows name \"{name}\"."
+                    : $"\"{d.Name}\" is now called \"{name}\" in Windows (was \"{d.Profile.EndpointName}\"); updated.");
+                d.Profile.EndpointName = name;
+                changed = true;
+            }
+            else if (sameModel.Count == 0 && active)
+            {
+                AddPair(model, name, "found by its Apple model ID");
+                changed = true;
+            }
+            else if (sameModel.Count > 0 && stale.Count == 0 && _sameModelWarned.Add(name))
+            {
+                Log.Event($"\"{name}\" is the same model as \"{sameModel[0].Name}\". PodBridge can only tell one pair of each model apart, so it isn't added.");
+            }
+        }
+        if (!changed) return;
+        _s.Save();
+        _endpoints = BluetoothAudio.List(_s.EndpointNameMatch);
+    }
+
+    /// <summary>Saves a new pair and shows the "Set up" card.</summary>
+    DeviceState AddPair(string model, string endpoint, string how)
+    {
+        var p = new DeviceProfile
+        {
+            DisplayName = ProximityMessage.KnownName(model) ?? endpoint,
+            ModelHex = model,
+            EndpointName = endpoint,
+        };
+        _s.Devices.Add(p);
+        var d = new DeviceState(p);
+        _devices.Add(d);
+        _s.Save();
+        ImageStore.EnsureFolder(p);
+        Log.Event($"Set up \"{d.Name}\": model {model}, Windows name \"{endpoint}\" ({how}). You can rename it in Settings › Devices.");
+        ShowPopup(d, PopupMode.Info, "Set up and ready to use", 5000);
+        UpdateUi();
+        RefreshFlyout();
+        return d;
     }
 
     void OnConnectionChanged(DeviceState d)
@@ -621,7 +695,8 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     {
         var claimed = _devices.Where(d => d.Profile.EndpointName != null).Select(d => d.Profile.EndpointName!).ToList();
         var unclaimed = _endpoints
-            .Where(e => e.Flow == BluetoothAudio.ERender && e.Active && !claimed.Any(c => BluetoothAudio.SameName(c, e.DeviceName)))
+            .Where(e => e.Flow == BluetoothAudio.ERender && e.Active && e.AppleModel == null
+                        && !claimed.Any(c => BluetoothAudio.SameName(c, e.DeviceName)))
             .Select(e => e.DeviceName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -846,7 +921,9 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
 
     void HandleInCase(DeviceState d, ProximityMessage m)
     {
-        if (m.InEarCount == 0 && m.InCase)
+        // Only trust "in the case" when a bud also reports charging, which it does whenever it's
+        // really in a case with battery; on a model that decodes differently this fails safe.
+        if (m.InEarCount == 0 && m.InCase && (m.LeftCharging || m.RightCharging))
         {
             if (d.InCaseSince == null) Log.Event($"{d.Name}: buds in the case.");
             d.InCaseSince ??= DateTime.Now;

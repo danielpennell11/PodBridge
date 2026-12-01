@@ -13,7 +13,7 @@ internal sealed class DeviceProfile
     /// <summary>Model ID from the Bluetooth broadcast (see the scan log).</summary>
     public string? ModelHex { get; set; }
 
-    /// <summary>The pair's Bluetooth name in Windows, e.g. "Daniel's AirPods Pro".</summary>
+    /// <summary>The pair's Bluetooth name in Windows, e.g. "Sam's AirPods Pro".</summary>
     public string? EndpointName { get; set; }
 
     /// <summary>Optional: use a different images folder than %AppData%\PodBridge\images\&lt;DisplayName&gt;.</summary>

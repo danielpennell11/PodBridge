@@ -21,34 +21,66 @@ internal static class BluetoothAudio
     const uint KSPROPERTY_ONESHOT_DISCONNECT = 1;
     static readonly Guid KSPROPSETID_BtAudio = new("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
     static readonly PROPERTYKEY PKEY_Device_FriendlyName = new() { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+    // Device instance path of the hardware behind an endpoint, e.g.
+    // "{1}.BTHENUM\{0000110B-...}_VID&0001004C_PID&2027\..." for AirPods Pro 3 (Apple = 004C).
+    static readonly PROPERTYKEY PKEY_Endpoint_DevicePath = new() { fmtid = new Guid("B3F8FA53-0004-438E-9003-51A46E139BFC"), pid = 2 };
 
-    /// <summary>One Windows sound endpoint. DeviceName is the Bluetooth device's name, e.g. "Daniel's AirPods Pro".</summary>
-    public sealed record EndpointInfo(string Name, string DeviceName, uint State, int Flow)
+    /// <summary>
+    /// One Windows sound endpoint. DeviceName is the Bluetooth device's name, e.g. "Sam's AirPods Pro".
+    /// AppleModel is the AirPods model ID in advertisement byte order (e.g. "2720"), when Windows
+    /// reports the device as Apple-made; it works whatever the pair is named.
+    /// </summary>
+    public sealed record EndpointInfo(string Name, string DeviceName, uint State, int Flow, string? AppleModel)
     {
         public bool Active => State == StateActive;
     }
 
-    /// <summary>All render + capture endpoints whose name contains <paramref name="filter"/>.</summary>
-    public static List<EndpointInfo> List(string filter)
+    /// <summary>
+    /// Render + capture endpoints of Apple Bluetooth audio devices (found by vendor ID, whatever their name),
+    /// plus any whose name contains <paramref name="nameFallback"/> (e.g. "AirPods").
+    /// </summary>
+    public static List<EndpointInfo> List(string? nameFallback)
     {
         var en = CreateEnumerator();
-        var list = new List<EndpointInfo>();
+        var all = new List<(IMMDevice dev, string name, string deviceName, int flow, string? model)>();
         foreach (int flow in new[] { ERender, ECapture })
-        {
             foreach (var (dev, name, deviceName) in Enumerate(en, flow))
-            {
-                if (name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                dev.GetState(out uint st);
-                list.Add(new EndpointInfo(name, deviceName, st, flow));
-            }
+                all.Add((dev, name, deviceName, flow, AppleModelOf(GetString(dev, PKEY_Endpoint_DevicePath))));
+
+        // The stereo endpoint carries the vendor ID; the hands-free ones share its device name.
+        var models = all.Where(x => x.model != null)
+            .GroupBy(x => x.deviceName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().model, StringComparer.OrdinalIgnoreCase);
+
+        var list = new List<EndpointInfo>();
+        foreach (var x in all)
+        {
+            string? model = models.GetValueOrDefault(x.deviceName);
+            bool byName = !string.IsNullOrWhiteSpace(nameFallback)
+                && x.name.IndexOf(nameFallback, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (model == null && !byName) continue;
+            x.dev.GetState(out uint st);
+            list.Add(new EndpointInfo(x.name, x.deviceName, st, x.flow, model));
         }
         return list;
+    }
+
+    /// <summary>"…{0000110B-…}_VID&amp;0001004C_PID&amp;2027\…" (Apple stereo headphones) → "2720".</summary>
+    static string? AppleModelOf(string? path)
+    {
+        if (path == null || path.IndexOf("{0000110B", StringComparison.OrdinalIgnoreCase) < 0) return null;
+        const string tag = "_VID&0001004C_PID&";
+        int i = path.IndexOf(tag, StringComparison.OrdinalIgnoreCase);
+        if (i < 0 || i + tag.Length + 4 > path.Length) return null;
+        string pid = path.Substring(i + tag.Length, 4).ToUpperInvariant();
+        if (!ushort.TryParse(pid, System.Globalization.NumberStyles.HexNumber, null, out _)) return null;
+        return pid[2..] + pid[..2];   // the advertisement carries the model ID byte-swapped
     }
 
     public static bool SameName(string? a, string? b) =>
         a != null && b != null && string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>"Headphones (Daniel's AirPods Pro)" → "Daniel's AirPods Pro".</summary>
+    /// <summary>"Headphones (Sam's AirPods Pro)" → "Sam's AirPods Pro".</summary>
     static string DeviceNameOf(string friendly)
     {
         int a = friendly.IndexOf('('), b = friendly.LastIndexOf(')');
@@ -140,10 +172,11 @@ internal static class BluetoothAudio
         return ks.KsProperty(ref prop, (uint)Marshal.SizeOf<KSPROPERTY>(), IntPtr.Zero, 0, out _);
     }
 
-    static string? GetFriendlyName(IMMDevice dev)
+    static string? GetFriendlyName(IMMDevice dev) => GetString(dev, PKEY_Device_FriendlyName);
+
+    static string? GetString(IMMDevice dev, PROPERTYKEY key)
     {
         if (dev.OpenPropertyStore(STGM_READ, out var store) != 0 || store == null) return null;
-        var key = PKEY_Device_FriendlyName;
         if (store.GetValue(ref key, out PROPVARIANT pv) != 0) return null;
         try { return pv.vt == VT_LPWSTR ? Marshal.PtrToStringUni(pv.p) : null; }
         finally { PropVariantClear(ref pv); }

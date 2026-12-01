@@ -44,6 +44,7 @@ internal sealed class ProximityMessage
         [0x0E20] = "AirPods Pro",
         [0x1420] = "AirPods Pro 2",
         [0x2420] = "AirPods Pro 2 (USB-C)",
+        [0x2720] = "AirPods Pro 3",
         [0x0A20] = "AirPods Max",
     };
 

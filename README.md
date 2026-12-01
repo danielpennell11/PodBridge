@@ -1,71 +1,52 @@
 # PodBridge
 
-A small Windows tray app that makes AirPods behave more like they do on a Mac.
+A small Windows tray app that makes AirPods behave more like they do on a Mac: a "Connect?" card when you open the case nearby, battery levels, automatic pause when you take a bud out, and handing the AirPods back to your iPhone when you put them away.
+
+## What you need
+
+- 64-bit Windows 10 (version 2004 or later) or Windows 11 on an Intel or AMD PC. Windows on ARM (Snapdragon, Surface Pro X) isn't supported.
+- A Bluetooth adapter that supports Bluetooth LE. Almost all laptops have one; some old USB dongles don't.
+- AirPods already paired with the PC in Windows Settings › Bluetooth & devices.
 
 ## Install
 
-Download **PodBridge-win-Setup.exe** from the latest release on the repo's GitHub **Releases** page and run it.
-It installs to `%LocalAppData%\PodBridge`, adds a Start menu shortcut and an uninstaller (Settings › Apps), and starts PodBridge.
-Your settings and images in `%AppData%\PodBridge` carry over. If you used the old `dist\PodBridge.exe`, quit it first and delete it.
+1. Open the [latest release](../../releases/latest) and download **PodBridge-win-Setup.exe**.
+2. Run it. Windows will probably show **"Windows protected your PC"**. That's because PodBridge isn't code-signed (signing certificates cost hundreds a year), not because anything was found. Click **More info**, then **Run anyway**.
+3. PodBridge starts and appears in the system tray (click **^** next to the clock if you don't see it). It's added to the Start menu, and you can uninstall it from Settings › Apps like any other app.
 
-## Updates
+## Getting started
 
-PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks GitHub for a newer release and downloads it in the background.
-It installs the update (a quick restart) as soon as no AirPods are connected and no PodBridge window is open.
-The tray menu shows **Check for Updates**, or **Restart to update to x.y.z** once one is downloaded.
+Connect your AirPods to the PC once (Windows Settings › Bluetooth, or the Quick Settings panel) while PodBridge is running. PodBridge recognises them as Apple AirPods, adds them, and shows a "Set up and ready to use" card. Their name doesn't matter.
 
-### Publishing a new version
+After that:
 
-1. Change the code and raise `<Version>` in `PodBridge.csproj` (e.g. 0.4.6 → 0.4.7).
-2. Commit and push to `main`.
+- **Open the case near the PC** and a card offers to connect them.
+- **Left-click the tray icon** for battery levels and a Connect/Disconnect button.
+- **Right-click the tray icon** for Settings, the scan log and updates.
+- **Ctrl+Alt+A** connects or disconnects. If another app already uses that shortcut, PodBridge tells you; pick another letter in Settings › General.
 
-GitHub Actions (`.github/workflows/release.yml`) builds it, packages it with [Velopack](https://velopack.io) and publishes release `v0.4.7`.
-Pushes that don't change `<Version>` don't publish anything. `build.cmd` makes a local test copy in `dist\` that never updates itself.
-
-## What's new in 0.4
-
-- **Frosted glass** behind the popup and the flyout. Toggle it in Settings › General › Appearance.
-- **Choose images in Settings › Devices.** Each pair has four slots, each with a preview, Choose… and Remove: **Earbuds**, **Open case**, **Closed case** (new) and **Tray icon**. PodBridge copies your file in and converts it to PNG.
-- **Which image shows when:**
-  - connected → earbuds
-  - case opened nearby, including the Connect card → open case
-  - not connected → closed case
-- New generic open-case and closed-case drawings are used until you choose your own.
-
-## What's new in 0.3
-
-- **New design** that follows your Windows light/dark setting: an iOS-style popup card, a Control Center-style flyout, battery icons, pill buttons, iOS-style switches and smooth animations.
-- **Settings window** (tray menu › Settings…, or the gear in the flyout) with General, Automatic, Nearby Detection, Devices, Advanced and About pages. You no longer need to edit the settings file.
-- **Rename pairs** under Settings › Devices. The pair's images folder is renamed with it.
-- **Stricter pair setup.** A new pair is only saved after its model has been the clearly strongest broadcast nearby four times, so a stray broadcast can't sneak in.
-- **Cleaner tray.** The icon is a monochrome Windows 11-style glyph: outlined when idle, filled when connected. Right-click shows your pairs with a checkmark and battery level; click a pair to connect or disconnect it.
-- **App icon** for the exe and windows.
-
-## Setting up your pairs (Pro 3 + Pro 2)
-
-PodBridge adds a pair automatically the first time that pair is **connected to this PC while PodBridge is running**.
-It links the pair's Windows Bluetooth name to the model ID it hears over Bluetooth LE.
-
-- **Pro 3:** connect them once after updating. That finishes linking them to their Windows name.
-- **Pro 2:** connect them once from Windows Bluetooth settings or Sound settings, with the case open near the PC. PodBridge adds them as "AirPods Pro 2".
-- **Each pair needs a different name in Windows.** If both pairs are called "Daniel's AirPods Pro", rename one on your iPhone (Settings › Bluetooth › ⓘ › Name), then remove and re-pair it on the PC.
-- To rename a pair, use Settings › Devices.
+Have more than one pair? Connect each one once. PodBridge can tell different *models* apart (say Pro 2 and Pro 3), but not two pairs of the same model.
 
 ## Features
 
 | Feature | Notes |
 |---|---|
-| **"AirPods nearby — Connect?" popup** | Works per pair. If your Pro 3s are connected and you open the Pro 2 case to swap, PodBridge offers the Pro 2s. Signal strength is smoothed over a few seconds, so one strong packet can't trigger it. |
-| **Release to iPhone when back in the case** | Once both buds have been in the case for 10 s (`AutoDisconnectSeconds`), PodBridge disconnects them from the PC so your iPhone can take them. |
-| **Flyout** | Left-click the tray icon. Each pair gets a card with its image, status, battery rings for left, right and case, and a Connect/Disconnect button. |
-| **Desk calibration** | Settings › Nearby Detection › Calibrate… Hold the open case where you sit for 15 s. PodBridge sets the popup threshold 10 dB below your measured desk signal. |
-| **Pause on removal** | Same as v0.1, now per pair. |
-| **Mic check** | Each time a pair connects, the scan log confirms whether its microphone is disabled. |
-| **Low battery** | Also reminds you that your backup pair is set up. |
+| **"AirPods nearby — Connect?" card** | Works per pair. If one pair is connected and you open another pair's case, PodBridge offers the other pair. Signal strength is smoothed over a few seconds, so one strong packet can't trigger it. |
+| **Release to iPhone when back in the case** | Once both buds have been in the case for 10 s, PodBridge disconnects them from the PC so your iPhone can take them. It only does this when the buds report they're charging in the case, so if your model reports things differently it simply won't fire. Turn it off in Settings › Automatic. |
+| **Pause on removal** | Take a bud out and whatever's playing pauses. |
+| **Flyout** | Left-click the tray icon. Each pair gets a card with its image, status, battery for left, right and case, and a Connect/Disconnect button. |
+| **Desk calibration** | Settings › Nearby Detection › Calibrate… Hold the open case where you sit for 15 s, so the Connect card only appears when the case is that close. |
+| **Low battery card** | Warns you when a pair runs low and offers to switch to your other pair. |
+| **Mic check** | Each time a pair connects, the scan log says whether its microphone (hands-free mode) is off, which keeps music at full quality. |
+| **Light and dark** | Follows your Windows theme, with optional frosted glass. |
+
+## Updates
+
+PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks for a new release and downloads it in the background. It installs the update (a quick restart) when no AirPods are connected and no PodBridge window is open. The tray menu shows **Check for Updates**, or **Restart to update to x.y.z** once one is ready.
 
 ## Your own images
 
-Choose them in **Settings › Devices**. They're stored in `%AppData%\PodBridge\images\<name>\`:
+Choose them in **Settings › Devices**. Each pair has slots for **Earbuds**, **Open case**, **Closed case** and **Tray icon**. They're stored in `%AppData%\PodBridge\images\<name>\`:
 
 ```
 buds.png          earbuds: while connected
@@ -75,18 +56,20 @@ tray.png          tray icon while this pair is connected (or tray.ico)
 open\*.png        optional case-open animation (PNG sequence), played once on the popup
 ```
 
-PNG files with transparency look best on the dark cards. Animation frames are sorted by name (`open_0001.png`, …), play at `AnimationFps` (default 30), and are scaled to 320 px. Images chosen in Settings apply immediately. If you edit the files directly, restart PodBridge (Settings › Advanced). A Karma turntable of the case lid opening, rendered on a transparent background, will fit right in.
+PNG files with transparency look best. Animation frames are sorted by name (`open_0001.png`, …), play at 30 fps, and are scaled to 320 px. If you edit the files directly instead of using Settings, restart PodBridge (Settings › Advanced).
 
-## Things to verify in the scan log
+## Troubleshooting
 
-- **inCase column:** with both buds in the open case it should be `1`, and `0` while you're wearing them. Auto-release depends on this bit. If it's wrong, release could misfire or never fire. Send me some log lines and I'll fix the decoding.
-- **Left/right battery:** take one bud out of the case and check the numbers aren't swapped.
-
-## Settings
-
-Everything is in the Settings window. The file (Settings › Advanced) holds a few extra values: `PopupMinRssi`, `SnoozeMinutes`, `AutoDisconnectInCase`, `AutoDisconnectSeconds`, `AnimationFps`, `HotkeyLetter`, and the `Devices` list (`DisplayName`, `ModelHex`, `EndpointName`, optional `ImageFolder`).
+- **My AirPods aren't added.** Make sure they're paired in Windows and actually connected while PodBridge is running. Right-click the tray icon › Scan Log… shows what PodBridge sees.
+- **The Connect card never appears, or appears from too far away.** Use Settings › Nearby Detection › Calibrate…, or move the Popup distance slider. If PodBridge never sees your AirPods at all, your adapter may need active scanning: Settings › Advanced › Settings file, set `"ActiveScanning": true`, save, then Restart.
+- **Left/right battery look swapped, or release-to-iPhone misbehaves.** Turn off release in Settings › Automatic and open an issue on GitHub with a few lines from the scan log.
+- Settings, images and the log are in `%AppData%\PodBridge`. Uninstalling leaves them there; delete the folder to remove them too.
 
 ## Known limits
 
 - Noise-control modes, stem controls and exact-pair identification need Apple's private protocol, which on Windows means a kernel driver. They're not included.
-- Two nearby pairs of the *same model* (someone else's) can't be told apart. Calibration helps by requiring them to be close.
+- Two pairs of the *same model* can't be told apart, including someone else's nearby. Calibration helps by requiring the case to be close.
+
+## For developers
+
+Push to `main` with a higher `<Version>` in `PodBridge.csproj` and GitHub Actions (`.github/workflows/release.yml`) builds, packages (with [Velopack](https://velopack.io)) and publishes the release; installed copies update themselves. Pushes that don't change `<Version>` don't publish anything. `build.cmd` makes a local test copy in `dist\` that never updates itself.

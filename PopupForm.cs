@@ -11,7 +11,8 @@ internal sealed record PopupContent(
     Pose Fallback,
     IReadOnlyList<Image>? Frames = null,
     bool Animate = false,
-    int Fps = 30);
+    int Fps = 30,
+    bool Warning = false);
 
 /// <summary>
 /// iOS-style card in the bottom-right corner: device image, battery, one clear action.
@@ -182,7 +183,8 @@ internal sealed class PopupForm : Form, IBackdropHost
             Draw.BatteryColumn(g, new Rectangle(x + colW * 2, _batteryTop, colW, h), "Case", m.Case, m.CaseCharging, t, glyph);
         }
 
-        Draw.Centered(g, _c.Subtitle, Theme.Body(9.25f), new Rectangle(S(20), _subtitleTop, w - S(40), S(22)), t.SubText);
+        Draw.Centered(g, _c.Subtitle, _c.Warning ? Theme.BodyStrong(9.5f) : Theme.Body(9.25f),
+            new Rectangle(S(20), _subtitleTop, w - S(40), S(22)), _c.Warning ? t.Red : t.SubText);
     }
 
     public void PaintBackdrop(Graphics g) => _glass.Paint(g, Location, ClientSize);

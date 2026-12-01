@@ -3,12 +3,12 @@ using Windows.Devices.Bluetooth.Advertisement;
 
 namespace PodBridge;
 
-internal enum PopupMode { None, Offer, Info }
+internal enum PopupMode { None, Offer, Info, LowBattery }
 
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.4.5";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.4.6";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -39,6 +39,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     bool _busy, _considering, _audioErrorLogged;
     PopupMode _popupMode;
     DeviceState? _popupDevice;
+    DeviceState? _popupBackup;   // the other pair offered on a low-battery card
     DateTime _lastAutoConnect = DateTime.MinValue;
 
     // "Connect when you start playing": watches for media apps switching to Playing.
@@ -329,7 +330,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     // ---- Popup -------------------------------------------------------------------------
 
     void ShowPopup(DeviceState d, PopupMode mode, string subtitle, int autoCloseMs,
-                   string? primary = null, bool animate = false)
+                   string? primary = null, bool animate = false, bool warning = false)
     {
         _popupMode = mode;
         _popupDevice = d;
@@ -340,7 +341,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         var pose = caseOpen ? Pose.OpenCase : Pose.Buds;
         Image? still = caseOpen ? imgs.CaseOpen : imgs.Buds;
         _popup.Present(new PopupContent(d.Name, subtitle, fresh ? d.Last : null, primary, autoCloseMs,
-            still, pose, imgs.OpenFrames, animate, _s.AnimationFps));
+            still, pose, imgs.OpenFrames, animate, _s.AnimationFps, warning));
     }
 
     void OnPopupPrimary()
@@ -348,6 +349,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         var d = _popupDevice;
         if (d == null) return;
         if (_popupMode == PopupMode.Offer) _ = ConnectAsync(d, "you clicked Connect");
+        else if (_popupMode == PopupMode.LowBattery && _popupBackup != null) _ = SwitchToBackupAsync(d, _popupBackup);
         else if (d.Connected) _ = DisconnectAsync(d, auto: false);
     }
 
@@ -655,7 +657,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         _s.Save();
         ImageStore.EnsureFolder(existing.Profile);
         Log.Event($"Set up \"{existing.Name}\": model {s.Msg.ModelHex}, Windows name \"{endpoint}\" ({s.Rssi} dBm). You can rename it in Settings › Devices.");
-        _tray.ShowBalloonTip(5000, "PodBridge", $"{existing.Name} are ready.", ToolTipIcon.Info);
+        ShowPopup(existing, PopupMode.Info, "Set up and ready to use", 5000);
         RefreshEndpoints();
         UpdateUi();
         RefreshFlyout();
@@ -864,6 +866,21 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         catch (Exception ex) { Log.Event("Resume failed: " + ex.Message); }
     }
 
+    /// <summary>Low-battery card's button: connect the other pair, then let go of the low one.</summary>
+    async Task SwitchToBackupAsync(DeviceState low, DeviceState backup)
+    {
+        _popupBackup = null;
+        Log.Event($"Switching from {low.Name} (low battery) to {backup.Name}.");
+        await ConnectAsync(backup, "low-battery card");
+        if (!backup.Connected || !low.Connected || low.Profile.EndpointName is not string endpoint) return;
+        var (ok, detail) = await Task.Run(() => BluetoothAudio.Send(endpoint, connect: false));
+        Log.Event($"Released {low.Name}: {detail}");
+        low.SnoozeUntil = DateTime.Now + TimeSpan.FromMinutes(30); // don't offer the flat pair straight back
+        RefreshEndpoints();
+        UpdateUi();
+        RefreshFlyout();
+    }
+
     void HandleLowBattery(DeviceState d, ProximityMessage m)
     {
         if (!_s.LowBatteryAlerts) return;
@@ -876,9 +893,10 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         {
             d.LowAlerted = true;
             Log.Event($"{d.Name} low battery: {m.BatteryText()}");
-            var backup = _devices.FirstOrDefault(x => x != d && x.Profile.EndpointName != null);
-            string hint = backup != null ? $" Your {backup.Name} are set up as a backup." : "";
-            _tray.ShowBalloonTip(6000, $"{d.Name} battery low", m.BatteryText() + hint, ToolTipIcon.Warning);
+            var backup = _devices.FirstOrDefault(x => x != d && x.Profile.EndpointName != null && x.EndpointFound && !x.Connected);
+            _popupBackup = backup;
+            ShowPopup(d, PopupMode.LowBattery, $"Battery low · {min}% left", 12000,
+                backup != null ? $"Switch to {backup.Name}" : null, warning: true);
         }
         else if (min >= _s.LowBatteryPercent + 10)
         {

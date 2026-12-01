@@ -526,9 +526,45 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         return d;
     }
 
+    string? _outputBefore;   // the playback device that was the default before PodBridge switched to AirPods
+
+    /// <summary>
+    /// Windows doesn't always move playback to AirPods when they connect. Give it a moment to do so itself,
+    /// then make them the default output, remembering what was playing before.
+    /// </summary>
+    async void SwitchOutputTo(DeviceState d)
+    {
+        if (!_s.SwitchOutput) return;
+        await Task.Delay(1500);
+        if (!d.Connected) return;
+        var target = _endpoints.FirstOrDefault(e => e.Flow == BluetoothAudio.ERender && e.Active && !e.HandsFree
+                                                    && e.Id.Length > 0 && BluetoothAudio.SameName(e.DeviceName, d.Profile.EndpointName));
+        if (target == null) return;
+        string? current = BluetoothAudio.DefaultOutputId();
+        if (string.Equals(current, target.Id, StringComparison.OrdinalIgnoreCase)) return;
+        bool currentIsAirPods = _endpoints.Any(e => string.Equals(e.Id, current, StringComparison.OrdinalIgnoreCase));
+        string? error = BluetoothAudio.SetDefaultOutput(target.Id);
+        if (error != null) { Log.Event($"Couldn't switch sound to {d.Name}: {error}"); return; }
+        if (!currentIsAirPods && current != null) _outputBefore = current;
+        Log.Event($"Sound now plays through {d.Name}.");
+    }
+
+    /// <summary>When the last pair disconnects, go back to the device that was playing before (if Windows hasn't already).</summary>
+    void RestoreOutput()
+    {
+        if (!_s.SwitchOutput || _outputBefore is not string before || _devices.Any(x => x.Connected)) return;
+        _outputBefore = null;
+        if (!BluetoothAudio.IsActiveOutput(before)) return;
+        if (string.Equals(BluetoothAudio.DefaultOutputId(), before, StringComparison.OrdinalIgnoreCase)) return;
+        string? error = BluetoothAudio.SetDefaultOutput(before);
+        Log.Event(error == null ? "Sound switched back to the previous output." : "Couldn't switch sound back: " + error);
+    }
+
     void OnConnectionChanged(DeviceState d)
     {
         Log.Event(d.Connected ? $"{d.Name} connected." : $"{d.Name} disconnected from this PC.");
+        if (d.Connected) SwitchOutputTo(d);
+        else RestoreOutput();
         d.ResetEar();
         if (d.Connected) d.IgnoredOffers = 0;
         if (!d.Connected && !_devices.Any(x => x.Connected)) _media.Forget();

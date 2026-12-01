@@ -361,6 +361,11 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 WhenPlayingPicker()));
         Note("Ask shows the Connect card. Connect switches automatically when your AirPods are in your ears, holding the audio for a moment so it doesn't play from the speakers.", 40);
 
+        Caption("SOUND");
+        Group(
+            new SettingsRow("Use AirPods for sound when they connect", "Switches Windows' output to them, and back to your speakers when they disconnect.",
+                Switch(Cfg.SwitchOutput, v => Cfg.SwitchOutput = v)));
+
         Caption("BATTERY");
         Group(
             new SettingsRow("Low battery alerts", "A Windows notification when an AirPod runs low.",

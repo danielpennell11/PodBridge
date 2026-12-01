@@ -57,6 +57,8 @@ internal sealed class AppSettings
     public string HotkeyLetter { get; set; } = "A";
     public int AnimationFps { get; set; } = 30;
     public bool FrostedGlass { get; set; } = true;
+    /// <summary>Make the AirPods Windows' sound output when they connect, and go back to the previous device after.</summary>
+    public bool SwitchOutput { get; set; } = true;
     /// <summary>"System" (follow Windows), "Light" or "Dark".</summary>
     public string? Appearance { get; set; } = "System";
     public bool LogAdvertisementsToFile { get; set; } = false;

@@ -30,9 +30,11 @@ internal static class BluetoothAudio
     /// AppleModel is the AirPods model ID in advertisement byte order (e.g. "2720"), when Windows
     /// reports the device as Apple-made; it works whatever the pair is named.
     /// </summary>
-    public sealed record EndpointInfo(string Name, string DeviceName, uint State, int Flow, string? AppleModel)
+    public sealed record EndpointInfo(string Name, string DeviceName, uint State, int Flow, string? AppleModel, string Id = "")
     {
         public bool Active => State == StateActive;
+        /// <summary>The call-quality (hands-free) endpoint rather than the stereo one.</summary>
+        public bool HandsFree => Name.Contains("Hands-Free", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -43,6 +45,7 @@ internal static class BluetoothAudio
     {
         var en = CreateEnumerator();
         var all = new List<(IMMDevice dev, string name, string deviceName, int flow, string? model)>();
+        static string IdOf(IMMDevice d) => d.GetId(out string id) == 0 ? id : "";
         foreach (int flow in new[] { ERender, ECapture })
             foreach (var (dev, name, deviceName) in Enumerate(en, flow))
                 all.Add((dev, name, deviceName, flow, AppleModelOf(GetString(dev, PKEY_Endpoint_DevicePath))));
@@ -60,7 +63,7 @@ internal static class BluetoothAudio
                 && x.name.IndexOf(nameFallback, StringComparison.OrdinalIgnoreCase) >= 0;
             if (model == null && !byName) continue;
             x.dev.GetState(out uint st);
-            list.Add(new EndpointInfo(x.name, x.deviceName, st, x.flow, model));
+            list.Add(new EndpointInfo(x.name, x.deviceName, st, x.flow, model, IdOf(x.dev)));
         }
         return list;
     }
@@ -183,6 +186,69 @@ internal static class BluetoothAudio
     }
 
     static IMMDeviceEnumerator CreateEnumerator() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+
+    // ---- Default output device ---------------------------------------------------------------
+
+    const int RoleConsole = 0, RoleMultimedia = 1, RoleCommunications = 2;
+
+    /// <summary>ID of Windows' current default playback device, or null.</summary>
+    public static string? DefaultOutputId()
+    {
+        var en = CreateEnumerator();
+        if (en.GetDefaultAudioEndpoint(ERender, RoleMultimedia, out var dev) != 0 || dev == null) return null;
+        return dev.GetId(out string id) == 0 ? id : null;
+    }
+
+    /// <summary>Whether a playback device with this ID is present and active.</summary>
+    public static bool IsActiveOutput(string id)
+    {
+        var en = CreateEnumerator();
+        if (en.GetDevice(id, out var dev) != 0 || dev == null) return false;
+        return dev.GetState(out uint st) == 0 && st == StateActive;
+    }
+
+    /// <summary>
+    /// Makes a playback device the Windows default for every role, as the Sound settings page does.
+    /// Windows has no public API for this; IPolicyConfig is the long-standing private one sound
+    /// switchers use. Returns an error message, or null.
+    /// </summary>
+    public static string? SetDefaultOutput(string id)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)new PolicyConfigComObject();
+            foreach (int role in new[] { RoleConsole, RoleMultimedia, RoleCommunications })
+            {
+                int hr = policy.SetDefaultEndpoint(id, role);
+                if (hr < 0) return $"0x{hr:X8}";
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+    class PolicyConfigComObject { }
+
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr format);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int defaultFormat, IntPtr format);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, int defaultPeriod, IntPtr period, IntPtr minPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr period);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
+    }
 
     // ---- COM interop ----------------------------------------------------------------------
 

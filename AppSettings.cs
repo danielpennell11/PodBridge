@@ -50,6 +50,8 @@ internal sealed class AppSettings
     public string HotkeyLetter { get; set; } = "A";
     public int AnimationFps { get; set; } = 30;
     public bool FrostedGlass { get; set; } = true;
+    /// <summary>"System" (follow Windows), "Light" or "Dark".</summary>
+    public string? Appearance { get; set; } = "System";
     public bool LogAdvertisementsToFile { get; set; } = false;
 
     /// <summary>Only turn on if your Bluetooth adapter misses broadcasts in the default passive mode.</summary>

@@ -38,11 +38,11 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 | **Desk calibration** | Settings › Nearby Detection › Calibrate… Hold the open case where you sit for 15 s, so the Connect card only appears when the case is that close. |
 | **Low battery card** | Warns you when a pair runs low and offers to switch to your other pair. |
 | **Mic check** | Each time a pair connects, the scan log says whether its microphone (hands-free mode) is off, which keeps music at full quality. |
-| **Light and dark** | Follows your Windows theme, with optional frosted glass. |
+| **Light and dark** | Follows your Windows theme, or pick Light or Dark in Settings › General. Optional frosted glass. |
 
 ## Updates
 
-PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks for a new release and downloads it in the background. It installs the update (a quick restart) when no AirPods are connected and no PodBridge window is open. The tray menu shows **Check for Updates**, or **Restart to update to x.y.z** once one is ready.
+PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks for a new release and downloads it in the background. It installs the update (a quick restart) when no AirPods are connected and no PodBridge window is open. To check right away, use **Check Now** in Settings › About (or **Check for Updates** in the tray menu); once an update is downloaded it offers **Restart to Update**.
 
 ## Your own images
 

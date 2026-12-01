@@ -6,6 +6,10 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
 - `dotnet build -c Release` to check it compiles.
 - `build.cmd` publishes a local test copy to `dist\` (no update address, never self-updates).
 
+## Look and feel
+- Settings follow the same design language as the sibling app Switchboard (F:\Apps\Switchboard): sidebar header with the app icon, coloured rounded-square page icons (`Glyphs.cs`, same SVG paths and colours), About page with Updates / Settings and log / Quit rows.
+- The app icon (`PodBridge.ico`, `Assets/app.png`, embedded as `PodBridge.app.png`) is drawn by `tools/IconGen`. To change it, edit `tools/IconGen/Program.cs` and run `dotnet run --project tools/IconGen -- F:\Apps\PodBridge`.
+
 ## Releases and auto-update
 - Installer and self-update use Velopack (`Updater.cs`, `VelopackApp.Build().Run()` at the top of `Program.Main`).
 - `.github/workflows/release.yml` runs on every push to `main`. It publishes a GitHub release `v<Version>` only when `<Version>` in `PodBridge.csproj` has no release yet.

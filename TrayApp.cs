@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.6.0";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -58,6 +58,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     public TrayApp()
     {
         _s = AppSettings.Load();
+        Theme.Apply(_s.Appearance);
         _scanner = new AirPodsScanner(_s.ActiveScanning);
         Log.WriteAdvertisementsToFile = _s.LogAdvertisementsToFile;
         Glass.Enabled = _s.FrostedGlass;
@@ -226,6 +227,10 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     public void OpenImages(DeviceState d) => OpenImagesFolder(d);
     public void Calibrate() => ShowCalibration();
     void IAppHost.ShowLog() => ShowLog();
+
+    public Updater Updates => _updater;
+    public void Notify(string text) => _tray.ShowBalloonTip(4000, "PodBridge", text, ToolTipIcon.Info);
+    public void Quit() => ExitThread();
 
     public void Restart()
     {

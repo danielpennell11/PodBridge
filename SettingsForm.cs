@@ -13,12 +13,26 @@ internal interface IAppHost
     void Calibrate();
     void ShowLog();
     void Restart();
+    Updater Updates { get; }
+    void Notify(string text);
+    void Quit();
 }
 
 /// <summary>System Settings-style preferences window: sidebar + grouped rows.</summary>
 internal sealed class SettingsForm : Form, IMessageFilter
 {
     static readonly string[] Pages = { "General", "Automatic", "Nearby Detection", "Devices", "Advanced", "About" };
+
+    // Same palette as Switchboard: grey for General and About, one colour for each other page.
+    static readonly (string glyph, Color top, Color bottom)[] PageIcons =
+    {
+        (Glyphs.Gear, Color.FromArgb(0x8E, 0x8E, 0x93), Color.FromArgb(0x63, 0x63, 0x66)),
+        (Glyphs.Bolt, Color.FromArgb(0xFF, 0xA9, 0x3A), Color.FromArgb(0xF0, 0x7A, 0x00)),
+        (Glyphs.Nearby, Color.FromArgb(0x40, 0x9C, 0xFF), Color.FromArgb(0x00, 0x6E, 0xE6)),
+        (Glyphs.Buds, Color.FromArgb(0xBF, 0x5A, 0xF2), Color.FromArgb(0x8E, 0x44, 0xD6)),
+        (Glyphs.Sliders, Color.FromArgb(0x5E, 0xD3, 0x8A), Color.FromArgb(0x24, 0xA1, 0x50)),
+        (Glyphs.Info, Color.FromArgb(0x8E, 0x8E, 0x93), Color.FromArgb(0x63, 0x63, 0x66)),
+    };
 
     readonly IAppHost _host;
     readonly Panel _sidebar = new() { Dock = DockStyle.Left };
@@ -28,6 +42,7 @@ internal sealed class SettingsForm : Form, IMessageFilter
     readonly Tween _scrollTween = new();
     int _offset, _target;
     readonly List<NavItem> _nav = new();
+    readonly SidebarHeader _header = new();
     readonly System.Windows.Forms.Timer _saveDebounce = new() { Interval = 400 };
     int _page;
     int _y;
@@ -57,10 +72,11 @@ internal sealed class SettingsForm : Form, IMessageFilter
         Controls.Add(_sidebar);
         Application.AddMessageFilter(this);
 
+        _sidebar.Controls.Add(_header);
         for (int i = 0; i < Pages.Length; i++)
         {
             int index = i;
-            var item = new NavItem(Pages[i]);
+            var item = new NavItem(Pages[i], PageIcons[i].glyph, PageIcons[i].top, PageIcons[i].bottom);
             item.Click += (_, _) => BeginInvoke((MethodInvoker)(() => ShowPage(index)));
             _nav.Add(item);
             _sidebar.Controls.Add(item);
@@ -107,12 +123,14 @@ internal sealed class SettingsForm : Form, IMessageFilter
 
     void LayoutSidebar()
     {
-        int y = S(16);
+        _header.Bounds = new Rectangle(S(10), S(12), _sidebar.Width - S(20), S(44));
+        _header.Invalidate();
+        int y = S(70);
         for (int i = 0; i < _nav.Count; i++)
         {
-            _nav[i].Bounds = new Rectangle(S(10), y, _sidebar.Width - S(20), S(34));
+            _nav[i].Bounds = new Rectangle(S(10), y, _sidebar.Width - S(20), S(36));
             _nav[i].Selected = i == _page;
-            y += S(36);
+            y += S(38);
         }
     }
 
@@ -260,14 +278,27 @@ internal sealed class SettingsForm : Form, IMessageFilter
     void BuildGeneral()
     {
         Group(
-            new SettingsRow("Open at login", "Start PodBridge automatically when you sign in to Windows.",
+            new SettingsRow("Open at login", "Starts quietly in the tray when you sign in.",
                 Switch(Startup.IsEnabled, v => Startup.Set(v))),
             new SettingsRow("Keyboard shortcut", $"Ctrl+Alt+{Letter()} connects or disconnects your AirPods.",
                 Switch(Cfg.Hotkey, v => Cfg.Hotkey = v)),
             new SettingsRow("Shortcut letter", null, LetterBox()));
 
         Caption("APPEARANCE");
+        var modes = new[] { "Match Windows", "Light", "Dark" };
+        var codes = new[] { "System", "Light", "Dark" };
+        var look = new SegmentedControl(modes, modes[Math.Max(0, Array.IndexOf(codes, Cfg.Appearance ?? "System"))])
+        {
+            Size = new Size(S(290), S(30)),
+        };
+        look.SelectedChanged += v =>
+        {
+            Cfg.Appearance = codes[Array.IndexOf(modes, v)];
+            Changed();
+            Theme.Apply(Cfg.Appearance);
+        };
         Group(
+            new SettingsRow("Appearance", null, look),
             new SettingsRow("Frosted glass", "Blur what's behind the popup and the flyout.",
                 Switch(Cfg.FrostedGlass, v => { Cfg.FrostedGlass = v; Glass.Enabled = v; })));
 
@@ -469,11 +500,34 @@ internal sealed class SettingsForm : Form, IMessageFilter
 
     void BuildAbout()
     {
-        var art = new AboutArt { Bounds = new Rectangle(S(28), _y, ContentWidth, S(230)), BackColor = Theme.Current.Grouped };
+        var art = new AboutArt { Bounds = new Rectangle(S(28), _y, ContentWidth, S(250)), BackColor = Theme.Current.Grouped };
         _content.Controls.Add(art);
-        _y += S(240);
+        _y += S(262);
         Group(
-            new SettingsRow("Log folder", AppSettings.Dir, Button("Show", () => Shell.Open(AppSettings.Dir))));
+            UpdatesRow(),
+            new SettingsRow("Settings and log", AppSettings.Dir, Button("Open Folder", () => Shell.Open(AppSettings.Dir))),
+            new SettingsRow("Quit PodBridge", "Your AirPods stay connected; popups and auto-pause stop.",
+                Button("Quit", () => { Close(); _host.Quit(); })));
+    }
+
+    SettingsRow UpdatesRow()
+    {
+        var u = _host.Updates;
+        if (!u.Enabled)
+            return new SettingsRow("Updates", "Off for this copy. Install PodBridge with Setup to get updates automatically.", null);
+        if (u.Ready != null)
+            return new SettingsRow("Updates", $"Version {u.Ready.Version} is downloaded.",
+                Button("Restart to Update", () => u.InstallNow(), PillStyle.Primary));
+        PillButton? check = null;
+        check = Button("Check Now", async () =>
+        {
+            check!.Enabled = false;
+            string result = await u.CheckAsync();
+            if (IsDisposed) return;
+            if (_page == 5) ShowPage(5);
+            _host.Notify(result);
+        });
+        return new SettingsRow("Updates", "Checked every 4 hours. Updates install when no AirPods are connected.", check);
     }
 
     protected override void Dispose(bool disposing)
@@ -489,7 +543,17 @@ internal sealed class NavItem : PaintedControl
     bool _selected;
     public bool Selected { get => _selected; set { _selected = value; Invalidate(); } }
 
-    public NavItem(string text) { Text = text; Cursor = Cursors.Default; }
+    readonly string _glyph;
+    readonly Color _top, _bottom;
+
+    public NavItem(string text, string glyph, Color top, Color bottom)
+    {
+        Text = text;
+        _glyph = glyph;
+        _top = top;
+        _bottom = bottom;
+        Cursor = Cursors.Default;
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -500,8 +564,32 @@ internal sealed class NavItem : PaintedControl
         var r = new RectangleF(0, 0, Width - 0.5f, Height - 0.5f);
         if (_selected) Draw.FillRounded(g, t.Accent, r, S(8));
         else if (Hover) Draw.FillRounded(g, t.Selection, r, S(8));
-        Draw.Text(g, Text, _selected ? Theme.BodyStrong(9.75f) : Theme.Body(9.75f), new Rectangle(S(12), 0, Width - S(24), Height),
+        int tile = S(22);
+        Glyphs.Tile(g, new RectangleF(S(8), (Height - tile) / 2f, tile, tile), _glyph, _top, _bottom);
+        Draw.Text(g, Text, _selected ? Theme.BodyStrong(9.75f) : Theme.Body(9.75f), new Rectangle(S(40), 0, Width - S(48), Height),
             _selected ? Color.White : t.Text);
+    }
+}
+
+/// <summary>App icon and name at the top of the sidebar.</summary>
+internal sealed class SidebarHeader : Control
+{
+    int S(int v) => LogicalToDeviceUnits(v);
+
+    public SidebarHeader()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var t = Theme.Current;
+        var g = e.Graphics;
+        g.Clear(t.Sidebar);
+        Draw.Smooth(g);
+        int icon = S(32);
+        AppArt.DrawIcon(g, new RectangleF(S(4), (Height - icon) / 2f, icon, icon));
+        Draw.Text(g, "PodBridge", Theme.Title(11.5f), new Rectangle(S(46), 0, Width - S(46), Height), t.Text);
     }
 }
 
@@ -639,11 +727,14 @@ internal sealed class AboutArt : Control
         var t = Theme.Current;
         var g = e.Graphics;
         g.Clear(BackColor);
-        Art.Buds(g, new RectangleF((Width - S(130)) / 2f, S(4), S(130), S(130)), t);
+        Draw.Smooth(g);
+        int icon = S(104);
+        AppArt.DrawIcon(g, new RectangleF((Width - icon) / 2f, S(6), icon, icon));
         string version = typeof(AboutArt).Assembly.GetName().Version?.ToString(3) ?? "";
-        Draw.Centered(g, "PodBridge", Theme.Title(18f), new Rectangle(0, S(140), Width, S(32)), t.Text);
-        Draw.Centered(g, $"Version {version}", Theme.Body(9.25f), new Rectangle(0, S(174), Width, S(20)), t.SubText);
-        Draw.Centered(g, "A personal companion for AirPods on Windows.", Theme.Body(9.25f), new Rectangle(0, S(196), Width, S(20)), t.SubText);
+        Draw.Centered(g, "PodBridge", Theme.Title(18f), new Rectangle(0, S(120), Width, S(34)), t.Text);
+        Draw.Centered(g, $"Version {version}", Theme.Body(9.25f), new Rectangle(0, S(154), Width, S(20)), t.SubText);
+        Draw.Centered(g, "Makes AirPods feel at home on Windows: connect when you open the case,", Theme.Body(9.5f), new Rectangle(0, S(186), Width, S(22)), t.SubText);
+        Draw.Centered(g, "see battery levels, and pause when you take one out.", Theme.Body(9.5f), new Rectangle(0, S(208), Width, S(22)), t.SubText);
     }
 }
 

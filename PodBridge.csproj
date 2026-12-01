@@ -10,7 +10,7 @@
     <AssemblyName>PodBridge</AssemblyName>
     <RootNamespace>PodBridge</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <ApplicationIcon>PodBridge.ico</ApplicationIcon>
 
     <!-- Self-contained: no .NET runtime needed on the machine that runs it.
@@ -27,6 +27,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="tools/**" />
+    <None Remove="tools/**" />
+    <EmbeddedResource Include="Assets/app.png" LogicalName="PodBridge.app.png" />
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 

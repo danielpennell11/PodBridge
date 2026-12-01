@@ -89,7 +89,24 @@ internal sealed class Theme
 
     static bool _lastTaskbarDark = TaskbarDark;
 
-    static Theme Detect() => ReadDword("AppsUseLightTheme", 1) == 0 ? DarkTheme : LightTheme;
+    /// <summary>"System" follows Windows; "Light" or "Dark" overrides it (Settings › General › Appearance).</summary>
+    public static string Mode { get; private set; } = "System";
+
+    static Theme Detect() => Mode switch
+    {
+        "Light" => LightTheme,
+        "Dark" => DarkTheme,
+        _ => ReadDword("AppsUseLightTheme", 1) == 0 ? DarkTheme : LightTheme,
+    };
+
+    public static void Apply(string? mode)
+    {
+        Mode = mode is "Light" or "Dark" ? mode : "System";
+        var t = Detect();
+        if (t.Dark == Current.Dark) return;
+        Current = t;
+        Changed?.Invoke();
+    }
 
     /// <summary>The taskbar/tray can be dark while apps are light (Windows default).</summary>
     public static bool TaskbarDark => ReadDword("SystemUsesLightTheme", 0) == 0;

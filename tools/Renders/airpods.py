@@ -23,16 +23,16 @@ from mathutils.bvhtree import BVHTree
 MODELS = {
     # AirPods Pro 2 (USB-C): longer stem, bean-shaped head, case with a lanyard loop.
     "2420": dict(
-        head_r=0.92, head_scale=(1.0, 0.90, 0.86), bulge=(0.36, -0.10, -0.12), bulge_r=0.62,
+        head_r=0.92, head_scale=(1.0, 0.90, 0.86), bulge=(0.46, -0.10, -0.20), bulge_r=0.66,
         stem_len=1.45, stem_r=0.27, stem_tilt=5,
-        tip_r=0.50, tip_len=0.50,
+        tip_r=0.47, tip_len=0.48,
         case_w=6.06, case_d=2.17, case_h=4.52, case_r=1.45, edge_r=0.98, lanyard=True,
     ),
     # AirPods Pro 3: rounder, slightly larger head and a shorter stem; slimmer case, no loop.
     "2720": dict(
-        head_r=0.98, head_scale=(1.0, 0.94, 0.92), bulge=(0.34, -0.08, -0.10), bulge_r=0.64,
+        head_r=0.98, head_scale=(1.0, 0.94, 0.92), bulge=(0.44, -0.08, -0.18), bulge_r=0.68,
         stem_len=1.20, stem_r=0.29, stem_tilt=4,
-        tip_r=0.52, tip_len=0.46,
+        tip_r=0.48, tip_len=0.44,
         case_w=6.00, case_d=2.10, case_h=4.40, case_r=1.50, edge_r=0.95, lanyard=False,
     ),
 }
@@ -74,13 +74,50 @@ def material(name, color, roughness, metallic=0.0, sss=0.0, coat=0.0, emission=N
     return m
 
 
+def grille_material():
+    """Perforated dark metal mesh: Voronoi cells give the holes, with a little bump."""
+    m = bpy.data.materials.new("Grille")
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (48, 48, 48)
+    vor = nt.nodes.new("ShaderNodeTexVoronoi")
+    vor.feature = "F1"
+    vor.inputs["Randomness"].default_value = 0.0
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.30
+    ramp.color_ramp.elements[0].color = (0.004, 0.004, 0.005, 1)
+    ramp.color_ramp.elements[1].position = 0.45
+    ramp.color_ramp.elements[1].color = (0.022, 0.022, 0.025, 1)
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.6
+    bump.inputs["Distance"].default_value = 0.002
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], vor.inputs["Vector"])
+    nt.links.new(vor.outputs["Distance"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], b.inputs["Base Color"])
+    nt.links.new(vor.outputs["Distance"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
+    b.inputs["Metallic"].default_value = 0.35
+    b.inputs["Roughness"].default_value = 0.5
+    return m
+
+
 def materials():
+    plastic = material("Plastic", (0.88, 0.88, 0.885), 0.09, sss=0.02, coat=1.0, spec=0.5)
+    silicone = material("Silicone", (0.83, 0.83, 0.83), 0.42, sss=0.45, spec=0.35)
+    sb = silicone.node_tree.nodes["Principled BSDF"]
+    sb.inputs["Sheen Weight"].default_value = 0.4
+    sb.inputs["Sheen Roughness"].default_value = 0.4
     return dict(
-        plastic=material("Plastic", (0.90, 0.90, 0.905), 0.16, sss=0.03, coat=0.6, spec=0.55),
+        plastic=plastic,
+        grille=grille_material(),
         plastic_matte=material("PlasticMatte", (0.70, 0.70, 0.71), 0.35, sss=0.03),
-        silicone=material("Silicone", (0.86, 0.86, 0.86), 0.55, sss=0.25, spec=0.3),
+        silicone=silicone,
         mesh=material("Mesh", (0.012, 0.012, 0.014), 0.85, spec=0.08),
-        chrome=material("Chrome", (0.80, 0.80, 0.82), 0.12, metallic=1.0),
+        chrome=material("Chrome", (0.90, 0.90, 0.92), 0.07, metallic=1.0),
         led=material("Led", (0.1, 0.9, 0.2), 0.3, emission=(0.15, 1.0, 0.3), strength=4.0),
         dark=material("Dark", (0.02, 0.02, 0.024), 0.45, spec=0.3),
     )
@@ -163,8 +200,8 @@ def build_bud(name, p, mats, mirror=False):
     """One earbud in its own frame: head at the origin, stem down (-Z), eartip toward +X (−X if mirrored)."""
     s = -1.0 if mirror else 1.0
     mb = bpy.data.metaballs.new(name + "Meta")
-    mb.resolution = 0.035
-    mb.render_resolution = 0.035
+    mb.resolution = 0.022
+    mb.render_resolution = 0.022
     mb.threshold = 0.6
     head = mb.elements.new(type="ELLIPSOID")
     head.co = (0, 0, 0)
@@ -195,15 +232,15 @@ def build_bud(name, p, mats, mirror=False):
     parts = [body]
 
     # Eartip: a soft silicone dome on the ear side, angled forward and down.
-    d = Vector((s * 1.0, -0.42, -0.22)).normalized()
+    d = Vector((s * 1.0, -1.10, -0.25)).normalized()
     base_pt, base_n = on_surface(tree, Vector((s * 0.2, -0.05, -0.12)) + d * 3, -d)
     tip = build_eartip(name + "Tip", p, mats)
-    tip.matrix_world = Matrix.Translation(base_pt - d * 0.12) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    tip.matrix_world = Matrix.Translation(base_pt - d * 0.20) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
     parts.append(tip)
 
     # Black mesh vent on top of the head, and the skin-detect sensor on the outer face.
-    pt, n = on_surface(tree, (s * -0.12, -0.12, 3.0), (0, 0, -1))
-    parts.append(decal(name + "Vent", mats["mesh"], pt, n, (0.13, 0.24), sink=0.025, spin=s * 28))
+    pt, n = on_surface(tree, (s * -0.06, -0.38, 3.0), (0, 0, -1))
+    parts.append(decal(name + "Vent", mats["grille"], pt, n, (0.16, 0.34), sink=0.03, spin=s * 32))
     pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
     parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
 
@@ -212,8 +249,8 @@ def build_bud(name, p, mats, mirror=False):
     pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
     parts.append(decal(name + "Cap", mats["chrome"], pt, n, (0.2, 0.13), sink=0.04, depth=0.05))
     pt2, n2 = on_surface(tree, bottom + Vector((0, -1.0, 0.25)), (0, 1, 0))
-    parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.16, 0.06), sink=0.025, depth=0.04))
-    parts.append(decal(name + "MicSlot", mats["dark"], pt2, n2, (0.11, 0.025), sink=0.012, depth=0.04))
+    parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.17, 0.075), sink=0.025, depth=0.04))
+    parts.append(decal(name + "MicSlot", mats["grille"], pt2, n2, (0.12, 0.042), sink=0.012, depth=0.04))
 
     root = link(bpy.data.objects.new(name + "Root", None))
     for o in parts:
@@ -222,14 +259,16 @@ def build_bud(name, p, mats, mirror=False):
 
 
 def build_eartip(name, p, mats):
-    """Silicone tip along +Z from its base: a rounded frustum with a dark nozzle in the middle."""
+    """Silicone tip along +Z from its base: a soft mushroom dome (revolved profile) with the nozzle opening on top."""
+    r, L = p["tip_r"], p["tip_len"]
+    # (radius, height) from the base out round the flange and up over the dome to the nozzle lip
+    profile = [(r * 0.62, 0.0), (r * 0.86, 0.02), (r * 0.99, L * 0.18), (r * 1.03, L * 0.40), (r * 0.98, L * 0.62),
+               (r * 0.84, L * 0.82), (r * 0.62, L * 0.95), (r * 0.40, L * 1.0), (r * 0.30, L * 0.97), (r * 0.26, L * 0.88)]
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
-    r0, r1, L = p["tip_r"], p["tip_r"] * 0.86, p["tip_len"]
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=64, radius1=r0, radius2=r1, depth=L,
-                          matrix=Matrix.Translation((0, 0, L / 2)))
-    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if abs(e.verts[0].co.z - L) < 1e-4 and abs(e.verts[1].co.z - L) < 1e-4],
-                    offset=min(L * 0.9, r1 * 0.75), segments=12, profile=0.62, affect="EDGES")
+    verts = [bm.verts.new((x, 0, z)) for x, z in profile]
+    edges = [bm.edges.new((verts[i], verts[i + 1])) for i in range(len(verts) - 1)]
+    bmesh.ops.spin(bm, geom=verts + edges, cent=(0, 0, 0), axis=(0, 0, 1), angle=math.tau, steps=64, use_merge=True)
     bm.to_mesh(me)
     bm.free()
     tip = link(bpy.data.objects.new(name, me))
@@ -237,7 +276,8 @@ def build_eartip(name, p, mats):
     add_mod(tip, "SUBSURF", levels=2, render_levels=2)
     apply_all(tip)
     smooth(tip)
-    nozzle = decal(name + "Nozzle", mats["dark"], (0, 0, L + 0.005), (0, 0, 1), (r1 * 0.26, r1 * 0.26), depth=0.05, sink=0.045)
+    # dark mesh filter visible down the nozzle
+    nozzle = decal(name + "Nozzle", mats["grille"], (0, 0, L * 0.86), (0, 0, 1), (r * 0.34, r * 0.34), depth=0.04, sink=0.0)
     nozzle.parent = tip
     return tip
 
@@ -398,29 +438,76 @@ def setup_render(scene, res, samples):
         if vt in options:
             scene.view_settings.view_transform = vt
             break
-    scene.view_settings.exposure = 0.0
+    scene.view_settings.exposure = 0.25
 
+    # Blender's own studio environment for natural reflections, rotated so its softboxes sit front-left.
     world = bpy.data.worlds.new("World")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.95, 0.96, 0.98, 1)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.55
+    nt = world.node_tree
+    bg = nt.nodes["Background"]
+    env = nt.nodes.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(os.path.join(bpy.utils.system_resource("DATAFILES"), "studiolights", "world", "studio.exr"))
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0, 0, math.radians(35))
+    nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.inputs["Factor"].default_value = 0.55
+    mix.inputs["B"].default_value = (0.92, 0.93, 0.95, 1)
+    nt.links.new(env.outputs["Color"], mix.inputs["A"])
+    nt.links.new(mix.outputs["Result"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = 0.75
 
-    def area(name, loc, power, size, color=(1, 1, 1)):
-        ld = bpy.data.lights.new(name, "AREA")
-        ld.energy = power
-        ld.size = size
-        ld.color = color
-        o = link(bpy.data.objects.new(name, ld))
+    def strip(name, loc, size, power):
+        """An emissive panel that lights the subject and draws long, crisp highlights, but isn't seen by the camera."""
+        me = bpy.data.meshes.new(name)
+        bm = bmesh.new()
+        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=0.5)
+        bm.to_mesh(me)
+        bm.free()
+        o = link(bpy.data.objects.new(name, me))
         o.location = loc
-        o.rotation_euler = (Vector((0, 0, 1.5)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+        o.scale = (size[0], size[1], 1)
+        o.rotation_euler = (Vector((0, 0, 1.5)) - Vector(loc)).to_track_quat("Z", "Y").to_euler()
+        m = bpy.data.materials.new(name + "Mat")
+        m.use_nodes = True
+        n = m.node_tree.nodes
+        n.remove(n["Principled BSDF"])
+        em = n.new("ShaderNodeEmission")
+        em.inputs["Strength"].default_value = power
+        m.node_tree.links.new(em.outputs["Emission"], n["Material Output"].inputs["Surface"])
+        o.data.materials.append(m)
+        o.visible_camera = False
+        o.visible_shadow = False
         return o
 
-    area("Key", (-10, -14, 16), 9000, 14)
-    area("Fill", (14, -10, 6), 4500, 14)
-    area("Top", (0, 2, 22), 6000, 18)
-    area("Rim", (0, 16, 8), 4000, 14)
-    area("Under", (0, -12, -8), 1500, 12)
+    strip("StripLeft", (-14, -6, 4), (2.2, 16), 9)
+    strip("StripRight", (14, -6, 4), (2.2, 16), 7)
+    strip("Overhead", (0, -3, 20), (16, 6), 5)
+    strip("Front", (0, -20, 1), (12, 3), 2.5)
+
+    key = bpy.data.lights.new("Key", "AREA")
+    key.energy = 2600
+    key.size = 9
+    k = link(bpy.data.objects.new("Key", key))
+    k.location = (-6, -8, 18)
+    k.rotation_euler = (Vector((0, 0, 1.5)) - k.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def shadow_catcher(z=0.0):
+    """Floor that only keeps the soft contact shadow (transparent everywhere else)."""
+    me = bpy.data.meshes.new("Floor")
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=30)
+    bm.to_mesh(me)
+    bm.free()
+    floor = link(bpy.data.objects.new("Floor", me))
+    floor.location.z = z
+    floor.is_shadow_catcher = True
+    return floor
 
 
 def camera(scene, target, distance, elevation, azimuth=0.0, lens=110, ortho=None):
@@ -445,7 +532,7 @@ def frame(scene, objs, margin=1.08):
     inv = cam.matrix_world.inverted()
     pts = []
     for o in objs:
-        if o.type != "MESH":
+        if o.type != "MESH" or o.name.startswith("Floor"):
             continue
         for v in list(o.data.vertices)[:: max(1, len(o.data.vertices) // 4000)]:
             pts.append(inv @ (o.matrix_world @ v.co))
@@ -457,10 +544,42 @@ def frame(scene, objs, margin=1.08):
     cam.data.ortho_scale = max(wv, hv * aspect) * margin
 
 
-def render(scene, path):
+def render(scene, path, contact_shadow=False):
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    if contact_shadow:
+        add_contact_shadow(path)
     print("wrote", path)
+
+
+def add_contact_shadow(path, strength=0.28):
+    """Soft elliptical shadow just under the object's base, composited behind it (keeps the PNG transparent)."""
+    img = bpy.data.images.load(path)
+    w, h = img.size
+    px = list(img.pixels)
+    alpha = [px[i * 4 + 3] for i in range(w * h)]          # Blender images are stored bottom row first
+    rows = [y for y in range(h) if any(alpha[y * w + x] > 0.5 for x in range(0, w, 2))]
+    cols = [x for x in range(w) if any(alpha[y * w + x] > 0.5 for y in range(rows[0], rows[0] + max(4, h // 6)))]
+    base_y, x0, x1 = rows[0], cols[0], cols[-1]
+    cx, rx, ry = (x0 + x1) / 2, (x1 - x0) / 2 * 0.98, max(3, h * 0.022)
+    out = px[:]
+    for y in range(max(0, int(base_y - ry * 2.5)), min(h, int(base_y + ry * 2.5))):
+        for x in range(max(0, int(cx - rx * 1.2)), min(w, int(cx + rx * 1.2))):
+            d = ((x - cx) / rx) ** 2 + ((y - base_y) / ry) ** 2
+            sa = strength * math.exp(-d * 1.6)
+            if sa < 0.004:
+                continue
+            i = (y * w + x) * 4
+            a = out[i + 3]
+            # shadow sits behind: new = obj over shadow
+            na = a + sa * (1 - a)
+            for c in range(3):
+                out[i + c] = (out[i + c] * a + 0.0 * sa * (1 - a)) / na if na > 0 else 0
+            out[i + 3] = na
+    img.pixels = out
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -470,11 +589,13 @@ def render(scene, path):
 def shot_buds(p, mats, scene, tray=False):
     roots = []
     allparts = []
-    gapx = 0.88 if tray else 0.98
+    gapx = 0.74
     for i, (x, mirror) in enumerate(((-gapx, True), (gapx, False))):
         root, parts = build_bud(f"Bud{i}", p, mats, mirror=mirror)
-        # face the camera with the eartips pointing out to the sides
-        root.matrix_world = Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(math.radians(8 if mirror else -8), 4, "Y")
+        # eartips out to the sides, each bud turned toward the camera, stems leaning in slightly
+        yaw = -26 if mirror else 26
+        root.matrix_world = (Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
+                             @ Matrix.Rotation(math.radians(7 if mirror else -7), 4, "Y"))
         roots.append(root)
         allparts += parts
     bpy.context.view_layer.update()
@@ -528,6 +649,7 @@ def main():
         for shot in args.shots.split(","):
             scene = reset_scene()
             mats = materials()
+            shadow = False
             if shot == "buds":
                 setup_render(scene, (800, 660), args.samples)
                 shot_buds(p, mats, scene)
@@ -540,11 +662,13 @@ def main():
                 setup_render(scene, (800, 800), args.samples)
                 shot_closed(p, mats, scene)
                 name = "case-closed.png"
+                shadow = True
             else:
                 setup_render(scene, (900, 900), args.samples)
                 shot_open(p, mats, scene)
                 name = "case.png"
-            render(scene, os.path.abspath(os.path.join(args.out, model, name)))
+                shadow = True
+            render(scene, os.path.abspath(os.path.join(args.out, model, name)), contact_shadow=shadow)
 
 
 main()

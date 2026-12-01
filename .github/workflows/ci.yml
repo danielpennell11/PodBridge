@@ -1,0 +1,19 @@
+# Builds PodBridge and runs the tests on every pull request and on pushes to branches other than main
+# (main is covered by release.yml, which runs the same tests before publishing).
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test
+        run: dotnet test tests/PodBridge.Tests

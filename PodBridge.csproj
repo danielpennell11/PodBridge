@@ -27,8 +27,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="tools/**" />
-    <None Remove="tools/**" />
+    <Compile Remove="tools/**;tests/**" />
+    <None Remove="tools/**;tests/**" />
+    <InternalsVisibleTo Include="PodBridge.Tests" />
     <EmbeddedResource Include="Assets/app.png" LogicalName="PodBridge.app.png" />
     <!-- Default images per AirPods model ID: Assets/Devices/<model>/{buds,case,case-closed,tray}.png -->
     <EmbeddedResource Include="Assets/Devices/**/*.png" LogicalName="PodBridge.Devices.%(RecursiveDir)%(Filename)%(Extension)" />

@@ -66,7 +66,7 @@ internal static class BluetoothAudio
     }
 
     /// <summary>"…{0000110B-…}_VID&amp;0001004C_PID&amp;2027\…" (Apple stereo headphones) → "2720".</summary>
-    static string? AppleModelOf(string? path)
+    internal static string? AppleModelOf(string? path)
     {
         if (path == null || path.IndexOf("{0000110B", StringComparison.OrdinalIgnoreCase) < 0) return null;
         const string tag = "_VID&0001004C_PID&";

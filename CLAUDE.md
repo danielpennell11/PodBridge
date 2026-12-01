@@ -1,6 +1,6 @@
 # PodBridge
 
-Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they do on a Mac. Single project, all sources at the repo root.
+Windows tray app (.NET 10 WinForms, C#; needs the .NET 10 SDK to build) that makes AirPods behave more like they do on a Mac. Single project, all sources at the repo root.
 
 ## Tests
 - `dotnet test tests/PodBridge.Tests` (xunit; decoding, model/image lookup, settings migration, What's new). CI (`ci.yml`) runs them on PRs and branches; `release.yml` runs them before publishing.
@@ -30,4 +30,5 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
 - **To ship a change: bump `<Version>` in `PodBridge.csproj`, add a `WhatsNew.cs` entry for user-visible changes, commit, push to `main`.** Keep README.md accurate for new users (it is the public install guide).
 - The workflow passes `-p:UpdateUrl=<repo url>`; the csproj embeds it as `AssemblyMetadata("UpdateUrl")`. Builds without it have updates turned off.
 - Keep `VPK_VERSION` in the workflow equal to the Velopack package version in the csproj.
+- The app is framework-dependent (`SelfContained=false`); `vpk pack --framework net10.0-x64-desktop` makes Setup and updates install the .NET 10 Desktop Runtime when missing. Keep that in step with `TargetFramework`.
 - User data lives in `%AppData%\PodBridge` (settings, images, log), separate from the install folder `%LocalAppData%\PodBridge`.

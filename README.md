@@ -7,6 +7,7 @@ A small Windows tray app that makes AirPods behave more like they do on a Mac: a
 - 64-bit Windows 10 (version 2004 or later) or Windows 11 on an Intel or AMD PC. Windows on ARM (Snapdragon, Surface Pro X) isn't supported.
 - A Bluetooth adapter that supports Bluetooth LE. Almost all laptops have one; some old USB dongles don't.
 - AirPods already paired with the PC in Windows Settings › Bluetooth & devices.
+- Microsoft's .NET 10 Desktop Runtime. Setup installs it for you if it's missing.
 
 ## Install
 

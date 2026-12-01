@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -10,15 +10,17 @@
     <AssemblyName>PodBridge</AssemblyName>
     <RootNamespace>PodBridge</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <ApplicationIcon>PodBridge.ico</ApplicationIcon>
 
-    <!-- Self-contained: no .NET runtime needed on the machine that runs it.
-         Not single-file, so Velopack can ship small delta updates. -->
+    <!-- Uses the shared .NET 10 Desktop Runtime, which Setup installs if it's missing (the framework option of vpk pack),
+         so the installer and updates stay small. Not single-file, so Velopack can ship delta updates. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <SelfContained>true</SelfContained>
+    <SelfContained>false</SelfContained>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- WFO1000 is about the Visual Studio designer; every control here is built in code -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
 
   <!-- The release workflow passes -p:UpdateUrl=https://github.com/<owner>/<repo>; local builds leave it empty (no updates). -->

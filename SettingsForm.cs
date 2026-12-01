@@ -358,7 +358,7 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.AutoDisconnectInCase, v => Cfg.AutoDisconnectInCase = v)),
             new SettingsRow("Release after", null,
                 SliderFor(3, 60, Cfg.AutoDisconnectSeconds, v => $"{v} s", v => Cfg.AutoDisconnectSeconds = v)),
-            new SettingsRow("When you start playing", "Spotify, YouTube and other players; not system sounds.",
+            new SettingsRow("When you start playing", "Music and video players, not system sounds.",
                 WhenPlayingPicker()));
         Note("Ask shows the Connect card. Connect switches automatically when your AirPods are in your ears, holding the audio for a moment so it doesn't play from the speakers.", 40);
 

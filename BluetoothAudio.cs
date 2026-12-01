@@ -1,0 +1,245 @@
+using System.Runtime.InteropServices;
+
+namespace PodBridge;
+
+/// <summary>
+/// Connects/disconnects an already-paired Bluetooth audio device the same way the Windows
+/// Sound settings "Connect" button does: by sending KSPROPERTY_ONESHOT_RECONNECT /
+/// KSPROPERTY_ONESHOT_DISCONNECT to the device's kernel-streaming filter (same technique as the
+/// open-source ToothTray). Also reports whether the AirPods' audio endpoint is currently active.
+/// </summary>
+internal static class BluetoothAudio
+{
+    public const int ERender = 0, ECapture = 1;
+    public const uint StateActive = 0x1, StateDisabled = 0x2, StateNotPresent = 0x4, StateUnplugged = 0x8;
+    const uint DEVICE_STATEMASK_ALL = 0xF;
+    const uint CLSCTX_ALL = 0x17;
+    const uint STGM_READ = 0;
+    const ushort VT_LPWSTR = 31;
+    const uint KSPROPERTY_TYPE_GET = 0x1;
+    const uint KSPROPERTY_ONESHOT_RECONNECT = 0;
+    const uint KSPROPERTY_ONESHOT_DISCONNECT = 1;
+    static readonly Guid KSPROPSETID_BtAudio = new("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
+    static readonly PROPERTYKEY PKEY_Device_FriendlyName = new() { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+
+    /// <summary>One Windows sound endpoint. DeviceName is the Bluetooth device's name, e.g. "Daniel's AirPods Pro".</summary>
+    public sealed record EndpointInfo(string Name, string DeviceName, uint State, int Flow)
+    {
+        public bool Active => State == StateActive;
+    }
+
+    /// <summary>All render + capture endpoints whose name contains <paramref name="filter"/>.</summary>
+    public static List<EndpointInfo> List(string filter)
+    {
+        var en = CreateEnumerator();
+        var list = new List<EndpointInfo>();
+        foreach (int flow in new[] { ERender, ECapture })
+        {
+            foreach (var (dev, name, deviceName) in Enumerate(en, flow))
+            {
+                if (name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                dev.GetState(out uint st);
+                list.Add(new EndpointInfo(name, deviceName, st, flow));
+            }
+        }
+        return list;
+    }
+
+    public static bool SameName(string? a, string? b) =>
+        a != null && b != null && string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"Headphones (Daniel's AirPods Pro)" → "Daniel's AirPods Pro".</summary>
+    static string DeviceNameOf(string friendly)
+    {
+        int a = friendly.IndexOf('('), b = friendly.LastIndexOf(')');
+        string n = a >= 0 && b > a ? friendly.Substring(a + 1, b - a - 1) : friendly;
+        return Normalize(n);
+    }
+
+    public static string Normalize(string n)
+    {
+        n = n.Replace('\u2019', '\'').Trim();
+        foreach (var suffix in new[] { " Hands-Free AG Audio", " Hands-Free AG", " Hands-Free", " Stereo" })
+        {
+            if (n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                n = n[..^suffix.Length].Trim();
+                break;
+            }
+        }
+        return n;
+    }
+
+    /// <param name="deviceName">Bluetooth device name as in <see cref="EndpointInfo.DeviceName"/>.</param>
+    public static (bool ok, string detail) Send(string deviceName, bool connect)
+    {
+        uint prop = connect ? KSPROPERTY_ONESHOT_RECONNECT : KSPROPERTY_ONESHOT_DISCONNECT;
+        string verb = connect ? "Connect" : "Disconnect";
+        var en = CreateEnumerator();
+        var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var errors = new List<string>();
+        var sentVia = new List<string>();
+
+        // Send to every Bluetooth filter behind this device's endpoints (stereo + hands-free),
+        // otherwise a disconnect can leave the hands-free profile connected.
+        foreach (int flow in new[] { ERender, ECapture })
+        {
+            foreach (var (dev, name, dn) in Enumerate(en, flow))
+            {
+                if (!SameName(dn, deviceName)) continue;
+                string? filterId = GetFilterId(dev, out string err);
+                if (filterId == null) { errors.Add($"{name}: {err}"); continue; }
+                if (!tried.Add(filterId)) continue;
+                int hr = SendKsProperty(en, filterId, prop);
+                if (hr >= 0) sentVia.Add(name);
+                else errors.Add($"{name}: 0x{hr:X8}");
+            }
+        }
+
+        if (sentVia.Count > 0)
+            return (true, $"{verb} request sent via {string.Join(", ", sentVia.Distinct())}.");
+        if (tried.Count == 0 && errors.Count == 0)
+            return (false, $"No sound device for \"{deviceName}\". Is this pair still paired with the PC?");
+        return (false, $"{verb} failed: {string.Join("; ", errors)}");
+    }
+
+    static IEnumerable<(IMMDevice dev, string name, string deviceName)> Enumerate(IMMDeviceEnumerator en, int flow)
+    {
+        if (en.EnumAudioEndpoints(flow, DEVICE_STATEMASK_ALL, out var coll) != 0 || coll == null) yield break;
+        if (coll.GetCount(out uint n) != 0) yield break;
+        for (uint i = 0; i < n; i++)
+        {
+            if (coll.Item(i, out var dev) != 0 || dev == null) continue;
+            string? name = GetFriendlyName(dev);
+            if (name == null) continue;
+            yield return (dev, name, DeviceNameOf(name));
+        }
+    }
+
+    static string? GetFilterId(IMMDevice endpoint, out string error)
+    {
+        error = "";
+        Guid iid = typeof(IDeviceTopology).GUID;
+        int hr = endpoint.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out object obj);
+        if (hr < 0 || obj is not IDeviceTopology topo) { error = $"no topology (0x{hr:X8})"; return null; }
+        hr = topo.GetConnector(0, out var connector);
+        if (hr < 0 || connector == null) { error = $"no connector (0x{hr:X8})"; return null; }
+        hr = connector.GetDeviceIdConnectedTo(out string id);
+        if (hr < 0 || string.IsNullOrEmpty(id)) { error = $"no filter (0x{hr:X8})"; return null; }
+        return id;
+    }
+
+    static int SendKsProperty(IMMDeviceEnumerator en, string filterId, uint propId)
+    {
+        int hr = en.GetDevice(filterId, out var filter);
+        if (hr < 0 || filter == null) return hr < 0 ? hr : unchecked((int)0x80004005);
+        Guid iid = typeof(IKsControl).GUID;
+        hr = filter.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out object obj);
+        if (hr < 0 || obj is not IKsControl ks) return hr < 0 ? hr : unchecked((int)0x80004002);
+        var prop = new KSPROPERTY { Set = KSPROPSETID_BtAudio, Id = propId, Flags = KSPROPERTY_TYPE_GET };
+        return ks.KsProperty(ref prop, (uint)Marshal.SizeOf<KSPROPERTY>(), IntPtr.Zero, 0, out _);
+    }
+
+    static string? GetFriendlyName(IMMDevice dev)
+    {
+        if (dev.OpenPropertyStore(STGM_READ, out var store) != 0 || store == null) return null;
+        var key = PKEY_Device_FriendlyName;
+        if (store.GetValue(ref key, out PROPVARIANT pv) != 0) return null;
+        try { return pv.vt == VT_LPWSTR ? Marshal.PtrToStringUni(pv.p) : null; }
+        finally { PropVariantClear(ref pv); }
+    }
+
+    static IMMDeviceEnumerator CreateEnumerator() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+
+    // ---- COM interop ----------------------------------------------------------------------
+
+    [DllImport("ole32.dll")]
+    static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort r1, r2, r3;
+        public IntPtr p;
+        public IntPtr p2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KSPROPERTY { public Guid Set; public uint Id; public uint Flags; }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorComObject { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
+        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out uint state);
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
+        [PreserveSig] int Commit();
+    }
+
+    [ComImport, Guid("2A07407E-6497-4A18-9787-32F79BD0D98F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDeviceTopology
+    {
+        [PreserveSig] int GetConnectorCount(out uint count);
+        [PreserveSig] int GetConnector(uint index, out IConnector connector);
+        [PreserveSig] int GetSubunitCount(out uint count);
+        [PreserveSig] int GetSubunit(uint index, out IntPtr subunit);
+        [PreserveSig] int GetPartById(uint id, out IntPtr part);
+        [PreserveSig] int GetDeviceId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetSignalPath(IntPtr from, IntPtr to, [MarshalAs(UnmanagedType.Bool)] bool rejectMixedPaths, out IntPtr parts);
+    }
+
+    [ComImport, Guid("9C2C4058-23F5-41DE-877A-DF3AF236A09E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IConnector
+    {
+        [PreserveSig] int GetConnectorType(out int type);
+        [PreserveSig] int GetDataFlow(out int flow);
+        [PreserveSig] int ConnectTo(IntPtr connectTo);
+        [PreserveSig] int Disconnect();
+        [PreserveSig] int IsConnected([MarshalAs(UnmanagedType.Bool)] out bool connected);
+        [PreserveSig] int GetConnectedTo(out IntPtr connectedTo);
+        [PreserveSig] int GetConnectorIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    }
+
+    [ComImport, Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IKsControl
+    {
+        [PreserveSig] int KsProperty(ref KSPROPERTY property, uint propertyLength, IntPtr propertyData, uint dataLength, out uint bytesReturned);
+        [PreserveSig] int KsMethod(IntPtr method, uint methodLength, IntPtr methodData, uint dataLength, out uint bytesReturned);
+        [PreserveSig] int KsEvent(IntPtr ksEvent, uint eventLength, IntPtr eventData, uint dataLength, out uint bytesReturned);
+    }
+}

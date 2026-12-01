@@ -1,0 +1,148 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Win32;
+
+namespace PodBridge;
+
+/// <summary>One pair of AirPods. Added automatically the first time a pair is connected.</summary>
+internal sealed class DeviceProfile
+{
+    /// <summary>Name shown in PodBridge. Also the name of its images folder.</summary>
+    public string DisplayName { get; set; } = "AirPods";
+
+    /// <summary>Model ID from the Bluetooth broadcast (see the scan log).</summary>
+    public string? ModelHex { get; set; }
+
+    /// <summary>The pair's Bluetooth name in Windows, e.g. "Daniel's AirPods Pro".</summary>
+    public string? EndpointName { get; set; }
+
+    /// <summary>Optional: use a different images folder than %AppData%\PodBridge\images\&lt;DisplayName&gt;.</summary>
+    public string? ImageFolder { get; set; }
+}
+
+internal sealed class AppSettings
+{
+    public List<DeviceProfile> Devices { get; set; } = new();
+
+    /// <summary>Only Windows sound devices with this text in their name are considered.</summary>
+    public string EndpointNameMatch { get; set; } = "AirPods";
+
+    /// <summary>Signal strength (dBm, closer to 0 = closer) needed before offering to connect. Set by calibration.</summary>
+    public int PopupMinRssi { get; set; } = -65;
+    public int? CalibratedDeskRssi { get; set; }
+
+    /// <summary>Weakest signal still tracked for battery/ear detection.</summary>
+    public int TrackMinRssi { get; set; } = -85;
+
+    /// <summary>Minimum signal to learn a new pair while it's connected.</summary>
+    public int LearnMinRssi { get; set; } = -70;
+
+    public bool NearbyPopup { get; set; } = true;
+    public int SnoozeMinutes { get; set; } = 10;
+    public bool EarDetection { get; set; } = true;
+    public bool AutoDisconnectInCase { get; set; } = true;
+    public int AutoDisconnectSeconds { get; set; } = 10;
+    public bool BatteryPopupOnCaseOpen { get; set; } = true;
+    public bool AutoConnectWhenPlaying { get; set; } = false;
+    public bool LowBatteryAlerts { get; set; } = true;
+    public int LowBatteryPercent { get; set; } = 20;
+    public bool Hotkey { get; set; } = true;
+    public string HotkeyLetter { get; set; } = "A";
+    public int AnimationFps { get; set; } = 30;
+    public bool FrostedGlass { get; set; } = true;
+    public bool LogAdvertisementsToFile { get; set; } = false;
+
+    /// <summary>Only turn on if your Bluetooth adapter misses broadcasts in the default passive mode.</summary>
+    public bool ActiveScanning { get; set; } = false;
+
+    /// <summary>
+    /// How often to listen for AirPods while a pair is connected and you may be listening:
+    /// "Continuous" (fastest ear detection, can cause skips on some adapters),
+    /// "Balanced" (2.5 s every 8 s), "Minimal" (2.5 s every 30 s).
+    /// </summary>
+    public string ScanWhileListening { get; set; } = "Balanced";
+
+    // v0.1 settings, migrated into Devices on load.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? DisplayName { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PinnedModelHex { get; set; }
+
+    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PodBridge");
+    public static string FilePath => Path.Combine(Dir, "settings.json");
+
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static AppSettings Load()
+    {
+        AppSettings s;
+        try
+        {
+            s = File.Exists(FilePath)
+                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings()
+                : new AppSettings();
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Couldn't read settings.json, using defaults: " + ex.Message);
+            s = new AppSettings();
+        }
+        s.Devices ??= new List<DeviceProfile>();
+        s.Migrate();
+        s.Save();
+        return s;
+    }
+
+    void Migrate()
+    {
+        if (PinnedModelHex != null && !Devices.Any(d => string.Equals(d.ModelHex, PinnedModelHex, StringComparison.OrdinalIgnoreCase)))
+        {
+            // v0.1 only ever learned the Pro 3s.
+            string name = ProximityMessage.KnownName(PinnedModelHex) ?? "AirPods Pro 3";
+            Devices.Add(new DeviceProfile { DisplayName = name, ModelHex = PinnedModelHex });
+            Log.Event($"Moved your v0.1 AirPods (model {PinnedModelHex}) into the device list as \"{name}\".");
+        }
+        PinnedModelHex = null;
+        DisplayName = null;
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Couldn't save settings: " + ex.Message);
+        }
+    }
+}
+
+internal static class Startup
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Name = "PodBridge";
+
+    public static bool IsEnabled
+    {
+        get
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey);
+            return k?.GetValue(Name) != null;
+        }
+    }
+
+    public static void Set(bool on)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (on) k.SetValue(Name, $"\"{Environment.ProcessPath}\"");
+            else k.DeleteValue(Name, false);
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Couldn't change start-with-Windows: " + ex.Message);
+        }
+    }
+}

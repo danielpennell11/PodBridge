@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.9.4";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.10.0";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -96,6 +96,14 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         _dutyTick.Tick += (_, _) => UpdateScanDuty();
 
         Log.Event($"PodBridge {Version} started. Settings file: {AppSettings.FilePath}");
+        if (WhatsNew.ShouldShow(_s))
+        {
+            _whatsNewBalloon = true;
+            _tray.ShowBalloonTip(10000, $"PodBridge updated to {Version}", WhatsNew.Current![0] + " Click to see what's new.", ToolTipIcon.Info);
+        }
+        _s.Save();
+        _tray.BalloonTipClicked += (_, _) => { if (_whatsNewBalloon) OpenSettings(5); _whatsNewBalloon = false; };
+        _tray.BalloonTipClosed += (_, _) => _whatsNewBalloon = false;
         foreach (var d in _devices)
             Log.Event($"Device \"{d.Name}\": model {d.Profile.ModelHex ?? "?"}, Windows name {d.Profile.EndpointName ?? "(not learned yet)"}.");
         if (_devices.Count == 0)
@@ -527,6 +535,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         return d;
     }
 
+    bool _whatsNewBalloon;   // the notification on screen is the "what's new" one
     string? _outputBefore;   // the playback device that was the default before PodBridge switched to AirPods
 
     /// <summary>

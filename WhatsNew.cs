@@ -1,0 +1,34 @@
+namespace PodBridge;
+
+/// <summary>
+/// Short notes shown once after an update (a notification that opens Settings › About, where they're listed).
+/// Add an entry for each release whose changes people should notice.
+/// </summary>
+internal static class WhatsNew
+{
+    static readonly Dictionary<string, string[]> Notes = new()
+    {
+        ["0.10.0"] = new[]
+        {
+            "Sound moves to your AirPods when they connect, and back afterwards.",
+            "Settings › Advanced › Copy diagnostics makes a report to send with a bug.",
+            "Notes like these after each update.",
+        },
+    };
+
+    public static string Version => typeof(WhatsNew).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+
+    /// <summary>Notes for the running version, if there are any.</summary>
+    public static string[]? Current => Notes.GetValueOrDefault(Version);
+
+    /// <summary>
+    /// True once per version, after an update. A fresh install (no pairs yet) doesn't count; settings from
+    /// before this feature existed have no version recorded, which counts as an update.
+    /// </summary>
+    public static bool ShouldShow(AppSettings s)
+    {
+        bool updated = s.LastVersion != Version && (s.LastVersion != null || s.Devices.Count > 0);
+        s.LastVersion = Version;
+        return updated && Current != null;
+    }
+}

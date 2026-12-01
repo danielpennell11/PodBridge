@@ -103,3 +103,26 @@ public class SettingsTests
     [Fact]
     public void Defaults_to_off() => Assert.Equal("Off", new AppSettings().WhenPlayingMode);
 }
+
+/// <summary>"What's new" appears once after an update, never on a fresh install.</summary>
+public class WhatsNewTests
+{
+    [Fact]
+    public void Not_on_a_fresh_install()
+    {
+        var s = new AppSettings();
+        Assert.False(WhatsNew.ShouldShow(s));
+        Assert.Equal(WhatsNew.Version, s.LastVersion);
+    }
+
+    [Fact]
+    public void Once_after_an_update()
+    {
+        var s = new AppSettings { LastVersion = "0.0.1" };
+        Assert.Equal(WhatsNew.Current != null, WhatsNew.ShouldShow(s));
+        Assert.False(WhatsNew.ShouldShow(s));   // second start: already seen
+    }
+
+    [Fact]
+    public void Every_release_has_notes() => Assert.NotNull(WhatsNew.Current);
+}

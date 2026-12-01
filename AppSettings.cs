@@ -59,6 +59,8 @@ internal sealed class AppSettings
     public bool FrostedGlass { get; set; } = true;
     /// <summary>Make the AirPods Windows' sound output when they connect, and go back to the previous device after.</summary>
     public bool SwitchOutput { get; set; } = true;
+    /// <summary>The version that last ran, so "What's new" shows once after an update.</summary>
+    public string? LastVersion { get; set; }
     /// <summary>"System" (follow Windows), "Light" or "Dark".</summary>
     public string? Appearance { get; set; } = "System";
     public bool LogAdvertisementsToFile { get; set; } = false;

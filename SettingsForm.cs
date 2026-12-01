@@ -539,6 +539,11 @@ internal sealed class SettingsForm : Form, IMessageFilter
         var art = new AboutArt { Bounds = new Rectangle(S(28), _y, ContentWidth, S(250)), BackColor = Theme.Current.Grouped };
         _content.Controls.Add(art);
         _y += S(262);
+        if (WhatsNew.Current is { } notes)
+        {
+            Caption($"WHAT'S NEW IN {WhatsNew.Version}");
+            Group(notes.Select(n => new SettingsRow(n, null, null)).ToArray());
+        }
         Group(
             UpdatesRow(),
             new SettingsRow("Settings and log", AppSettings.Dir, Button("Open Folder", () => Shell.Open(AppSettings.Dir))),

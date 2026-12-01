@@ -35,17 +35,22 @@ internal sealed class ProximityMessage
         modelHex != null && ushort.TryParse(modelHex, System.Globalization.NumberStyles.HexNumber, null, out var id)
         && Models.TryGetValue(id, out var n) ? n : null;
 
-    // Model IDs as they appear in byte order in the advertisement.
+    // Model IDs as they appear in byte order in the advertisement (Apple's product ID byte-swapped:
+    // 0x2027 → 0x2720). 2720 and 2420 are confirmed on real hardware; AirPods 4 and Max (USB-C)
+    // come from community lists (LibrePods, The Apple Wiki).
     static readonly Dictionary<ushort, string> Models = new()
     {
         [0x0220] = "AirPods (1st gen)",
         [0x0F20] = "AirPods (2nd gen)",
         [0x1320] = "AirPods (3rd gen)",
+        [0x1920] = "AirPods 4",
+        [0x1B20] = "AirPods 4 (ANC)",
         [0x0E20] = "AirPods Pro",
         [0x1420] = "AirPods Pro 2",
         [0x2420] = "AirPods Pro 2 (USB-C)",
         [0x2720] = "AirPods Pro 3",
         [0x0A20] = "AirPods Max",
+        [0x1F20] = "AirPods Max (USB-C)",
     };
 
     public static bool TryParse(byte[] data, out ProximityMessage msg)

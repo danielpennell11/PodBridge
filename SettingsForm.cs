@@ -357,8 +357,9 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.AutoDisconnectInCase, v => Cfg.AutoDisconnectInCase = v)),
             new SettingsRow("Release after", null,
                 SliderFor(3, 60, Cfg.AutoDisconnectSeconds, v => $"{v} s", v => Cfg.AutoDisconnectSeconds = v)),
-            new SettingsRow("Connect when you start playing", "When Spotify, YouTube or another player starts while your AirPods are in your ears nearby. System sounds don't count.",
-                Switch(Cfg.AutoConnectWhenPlaying, v => Cfg.AutoConnectWhenPlaying = v)));
+            new SettingsRow("When you start playing", "Spotify, YouTube and other players; not system sounds.",
+                WhenPlayingPicker()));
+        Note("Ask shows the Connect card. Connect switches automatically when your AirPods are in your ears, holding the audio for a moment so it doesn't play from the speakers.", 40);
 
         Caption("BATTERY");
         Group(
@@ -366,6 +367,19 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.LowBatteryAlerts, v => Cfg.LowBatteryAlerts = v)),
             new SettingsRow("Alert at", null,
                 SliderFor(5, 50, Cfg.LowBatteryPercent, v => $"{v}%", v => Cfg.LowBatteryPercent = v)));
+    }
+
+    SegmentedControl WhenPlayingPicker()
+    {
+        var labels = new[] { "Off", "Ask", "Connect" };
+        var seg = new SegmentedControl(labels, Cfg.WhenPlayingMode) { Size = new Size(S(230), S(30)) };
+        seg.SelectedChanged += v =>
+        {
+            Cfg.WhenPlaying = v;
+            Cfg.AutoConnectWhenPlaying = v == "Connect";
+            Changed();
+        };
+        return seg;
     }
 
     void BuildNearby()

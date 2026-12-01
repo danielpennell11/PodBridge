@@ -86,12 +86,25 @@ All optional; PNG with transparency looks best.
             .Where(n => n.StartsWith("PodBridge.Devices.", StringComparison.Ordinal))
             .ToDictionary(n => n["PodBridge.Devices.".Length..].Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>Models that look the same share one set of built-in images.</summary>
+    static readonly Dictionary<string, string> LooksLike = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["0F20"] = "0220",   // AirPods 2 → AirPods 1
+        ["1B20"] = "1920",   // AirPods 4 (ANC) → AirPods 4
+        ["0E20"] = "2420",   // AirPods Pro → Pro 2
+        ["1420"] = "2420",   // AirPods Pro 2 (Lightning) → Pro 2 (USB-C)
+        ["1F20"] = "0A20",   // AirPods Max (USB-C) → AirPods Max
+    };
+
+    static string? ImageModel(string? model) => model == null ? null : LooksLike.GetValueOrDefault(model, model);
+
     public static bool HasBuiltIn(string? model) =>
-        model != null && BuiltIn.Value.Keys.Any(k => k.StartsWith(model + "/", StringComparison.OrdinalIgnoreCase));
+        ImageModel(model) is string m && BuiltIn.Value.Keys.Any(k => k.StartsWith(m + "/", StringComparison.OrdinalIgnoreCase));
 
     static void AddBuiltIn(Images r, string? model)
     {
         if (!HasBuiltIn(model)) return;
+        model = ImageModel(model);
         r.Buds ??= LoadBuiltIn(model!, ImageSlot.Buds, 512);
         r.CaseOpen ??= LoadBuiltIn(model!, ImageSlot.CaseOpen, 512);
         r.CaseClosed ??= LoadBuiltIn(model!, ImageSlot.CaseClosed, 512);

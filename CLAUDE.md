@@ -15,7 +15,8 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
 - They are original Blender renders made by `tools/Renders/airpods.py` (never ship Apple's product photos), in the minimal **line** style (white fills, fine dark outlines). Re-render with Blender 5 from the repo root, with the OCIO variable cleared so Blender uses its own colour config:
   `env -u OCIO "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b -P tools/Renders/airpods.py -- --out Assets/Devices --style line`
 - `--style` also takes `flat`, `duotone` (blue, matches the app icon) or `photo` (realistic Cycles render); the user chose `line`.
-- Model shapes are parameters in `MODELS` at the top of that script; add a model there to add its images.
+- Model shapes are parameters in `MODELS` at the top of that script (earbuds, cases, and `kind="max"` for AirPods Max); add a model there to add its images.
+- Models that look identical share images through `ImageStore.LooksLike` (AirPods 2→1, 4 ANC→4, Pro and Pro 2 Lightning→Pro 2 USB-C, Max USB-C→Max). Run PNGs through a lossless optimise after rendering to keep the installer small.
 
 ## Releases and auto-update
 - Installer and self-update use Velopack (`Updater.cs`, `VelopackApp.Build().Run()` at the top of `Program.Main`).

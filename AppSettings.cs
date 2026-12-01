@@ -43,7 +43,14 @@ internal sealed class AppSettings
     public bool AutoDisconnectInCase { get; set; } = true;
     public int AutoDisconnectSeconds { get; set; } = 10;
     public bool BatteryPopupOnCaseOpen { get; set; } = true;
+    /// <summary>Older on/off form of <see cref="WhenPlaying"/>; still read so existing settings carry over.</summary>
     public bool AutoConnectWhenPlaying { get; set; } = false;
+
+    /// <summary>When a player starts on this PC: "Off", "Ask" (show the Connect card) or "Connect" (switch automatically).</summary>
+    public string? WhenPlaying { get; set; }
+
+    [JsonIgnore]
+    public string WhenPlayingMode => WhenPlaying is "Off" or "Ask" or "Connect" ? WhenPlaying : AutoConnectWhenPlaying ? "Connect" : "Off";
     public bool LowBatteryAlerts { get; set; } = true;
     public int LowBatteryPercent { get; set; } = 20;
     public bool Hotkey { get; set; } = true;

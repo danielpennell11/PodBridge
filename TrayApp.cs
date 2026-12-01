@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.8.0";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.9.0";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -854,7 +854,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     async void PollMedia()
     {
         if (_mediaPolling) return;
-        if (!_s.AutoConnectWhenPlaying) { _playingBefore = null; return; }
+        if (_s.WhenPlayingMode == "Off") { _playingBefore = null; return; }
         _mediaPolling = true;
         try
         {
@@ -879,6 +879,27 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     {
         if (_busy || _devices.Any(x => x.Connected)) return;
         if (DateTime.Now - _lastAutoConnect < TimeSpan.FromSeconds(30)) return;
+
+        if (_s.WhenPlayingMode == "Ask")
+        {
+            // Offer whichever pair is nearby: in your ears first, then the strongest signal.
+            var near = _devices
+                .Where(x => x.Profile.EndpointName != null && x.EndpointFound && x.SeenWithin(TimeSpan.FromSeconds(60))
+                            && DateTime.Now >= x.SnoozeUntil)
+                .OrderByDescending(x => x.Last?.InEarCount ?? 0)
+                .ThenByDescending(x => x.SmoothedRssi ?? -999)
+                .FirstOrDefault();
+            if (near == null)
+            {
+                Log.Event($"{appId} started playing; no AirPods nearby to offer.");
+                return;
+            }
+            if (_popup.IsShowing) return;
+            _lastAutoConnect = DateTime.Now;
+            Log.Event($"{appId} started playing; offering to connect {near.Name}.");
+            ShowPopup(near, PopupMode.Offer, "Playing on this PC", 20000, "Connect");
+            return;
+        }
 
         var d = _devices
             .Where(x => x.Profile.EndpointName != null && x.EndpointFound

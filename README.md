@@ -34,6 +34,7 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 | **"AirPods nearby — Connect?" card** | Works per pair. If one pair is connected and you open another pair's case, PodBridge offers the other pair. Signal strength is smoothed over a few seconds, so one strong packet can't trigger it. |
 | **Release to iPhone when back in the case** | Once both buds have been in the case for 10 s, PodBridge disconnects them from the PC so your iPhone can take them. It only does this when the buds report they're charging in the case, so if your model reports things differently it simply won't fire. Turn it off in Settings › Automatic. |
 | **Pause on removal** | Take a bud out and whatever's playing pauses. |
+| **When you start playing** | Settings › Automatic: when a player starts on the PC, do nothing, **Ask** (show the Connect card) or **Connect** automatically if your AirPods are in your ears. |
 | **Flyout** | Left-click the tray icon. Each pair gets a card with its image, status, battery for left, right and case, and a Connect/Disconnect button. |
 | **Desk calibration** | Settings › Nearby Detection › Calibrate… Hold the open case where you sit for 15 s, so the Connect card only appears when the case is that close. |
 | **Low battery card** | Warns you when a pair runs low and offers to switch to your other pair. |
@@ -46,7 +47,7 @@ PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks 
 
 ## Images
 
-PodBridge comes with minimal line-drawing images for AirPods Pro 2 (USB-C) and AirPods Pro 3, used automatically for those models. Other models get simple drawings until you choose your own.
+PodBridge comes with minimal line-drawing images for every model: AirPods (1st–4th generation), AirPods Pro (1st–3rd generation) and AirPods Max. They're picked automatically from the model your AirPods report.
 
 ### Your own images
 

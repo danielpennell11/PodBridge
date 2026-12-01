@@ -21,6 +21,27 @@ from mathutils.bvhtree import BVHTree
 # Model parameters. Model IDs are as PodBridge sees them (advertisement byte order).
 
 MODELS = {
+    # AirPods (1st and 2nd generation): small round head, long thin stem, no eartip; tall case.
+    "0220": dict(
+        head_r=0.80, head_scale=(1.0, 0.92, 0.90), bulge=(0.26, -0.05, -0.06), bulge_r=0.50,
+        stem_len=1.85, stem_r=0.24, stem_tilt=3, tip=False, vent=None, ear_grille=(0.20, 0.30),
+        case_w=4.43, case_d=2.13, case_h=5.35, case_r=1.30, edge_r=0.95, lanyard=False, split=0.74,
+        case_bud=dict(x=0.95, z=0.30, yaw=8, tilt=4, scale=1.12),
+    ),
+    # AirPods (3rd generation): Pro-like head without an eartip, short stem; wide, round case.
+    "1320": dict(
+        head_r=0.92, head_scale=(1.0, 0.92, 0.88), bulge=(0.42, -0.10, -0.16), bulge_r=0.62,
+        stem_len=1.30, stem_r=0.26, stem_tilt=4, tip=False, vent=(0.12, 0.26), ear_grille=(0.24, 0.36),
+        case_w=5.44, case_d=2.14, case_h=4.64, case_r=1.75, edge_r=0.98, lanyard=False,
+    ),
+    # AirPods 4 (with or without noise cancellation): like the 3rd generation with a shorter stem; smaller case, hidden light.
+    "1920": dict(
+        head_r=0.92, head_scale=(1.0, 0.93, 0.89), bulge=(0.42, -0.10, -0.16), bulge_r=0.62,
+        stem_len=1.10, stem_r=0.27, stem_tilt=4, tip=False, vent=(0.12, 0.24), ear_grille=(0.24, 0.36),
+        case_w=5.00, case_d=2.12, case_h=4.62, case_r=1.70, edge_r=0.98, lanyard=False, led=False,
+    ),
+    # AirPods Max (Lightning and USB-C look the same).
+    "0A20": dict(kind="max"),
     # AirPods Pro 2 (USB-C): longer stem, bean-shaped head, case with a lanyard loop.
     "2420": dict(
         head_r=0.92, head_scale=(1.0, 0.90, 0.86), bulge=(0.46, -0.10, -0.20), bulge_r=0.66,
@@ -336,16 +357,22 @@ def build_bud(name, p, mats, mirror=False):
     tree = bvh(body)
     parts = [body]
 
-    # Eartip: a soft silicone dome on the ear side, angled forward and down.
+    # Eartip (Pro): a soft silicone dome on the ear side, angled forward and down.
+    # Without one (AirPods 1-4) the speaker grille sits right on the head there.
     d = Vector((s * 1.0, -1.10, -0.25)).normalized()
     base_pt, base_n = on_surface(tree, Vector((s * 0.2, -0.05, -0.12)) + d * 3, -d)
-    tip = build_eartip(name + "Tip", p, mats)
-    tip.matrix_world = Matrix.Translation(base_pt - d * 0.20) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    parts.append(tip)
+    if p.get("tip", True):
+        tip = build_eartip(name + "Tip", p, mats)
+        tip.matrix_world = Matrix.Translation(base_pt - d * 0.20) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        parts.append(tip)
+    else:
+        parts.append(decal(name + "Speaker", mats["grille"], base_pt, base_n, p["ear_grille"], sink=0.03, spin=s * 20))
 
     # Black mesh vent on top of the head, and the skin-detect sensor on the outer face.
-    pt, n = on_surface(tree, (s * -0.06, -0.38, 3.0), (0, 0, -1))
-    parts.append(decal(name + "Vent", mats["grille"], pt, n, (0.16, 0.34), sink=0.03, spin=s * 32))
+    vent = p.get("vent", (0.16, 0.34))
+    if vent:
+        pt, n = on_surface(tree, (s * -0.06, -0.38, 3.0), (0, 0, -1))
+        parts.append(decal(name + "Vent", mats["grille"], pt, n, vent, sink=0.03, spin=s * 32))
     pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
     parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
 
@@ -459,7 +486,7 @@ def half_case(name, p, below, split, cap=False, wall=0.11):
 
 def build_case(p, mats, open_angle=0.0, buds=None):
     w, d, h = p["case_w"], p["case_d"], p["case_h"]
-    split = h * 0.71
+    split = h * p.get("split", 0.71)
     gap = 0.015
 
     base = half_case("Base", p, True, split - gap, cap=bool(open_angle))
@@ -505,7 +532,8 @@ def build_case(p, mats, open_angle=0.0, buds=None):
     # status light on the front
     tree = bvh(base)
     pt, n = on_surface(tree, (0, -5, split * 0.62), (0, 1, 0))
-    parts.append(decal("Led", mats["led"], pt, n, (0.075, 0.075), depth=0.02, sink=0.012))
+    if p.get("led", True):
+        parts.append(decal("Led", mats["led"], pt, n, (0.075, 0.075), depth=0.02, sink=0.012))
     if p["lanyard"]:
         pt, n = on_surface(tree, (5, 0, split * 0.75), (-1, 0, 0))
         parts.append(decal("Loop", mats["chrome"], pt, n, (0.06, 0.32), depth=0.03, sink=0.02))
@@ -639,14 +667,15 @@ def frame(scene, objs, margin=1.08):
     for o in objs:
         if o.type != "MESH" or o.name.startswith("Floor"):
             continue
-        for v in list(o.data.vertices)[:: max(1, len(o.data.vertices) // 4000)]:
+        for v in o.data.vertices:
             pts.append(inv @ (o.matrix_world @ v.co))
     xs, ys = [p.x for p in pts], [p.y for p in pts]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     wv, hv = max(xs) - min(xs), max(ys) - min(ys)
     cam.location = cam.matrix_world @ Vector((cx, cy, 0))
     aspect = scene.render.resolution_x / scene.render.resolution_y
-    cam.data.ortho_scale = max(wv, hv * aspect) * margin
+    # Blender's ortho_scale spans the longer side of the image
+    cam.data.ortho_scale = (max(wv, hv * aspect) if aspect >= 1 else max(wv / aspect, hv)) * margin
 
 
 def render(scene, path, contact_shadow=False, shadow_strength=0.28):
@@ -691,6 +720,87 @@ def add_contact_shadow(path, strength=0.28):
 # Shots
 
 
+def arc_points(radius, cz, half_width, z_end, steps=64):
+    """Points of an arch in the XZ plane through (±half_width, z_end) with its centre at height cz."""
+    a0 = math.asin((z_end - cz) / radius)
+    return [(radius * math.cos(a), cz + radius * math.sin(a))
+            for a in (a0 + (math.pi - 2 * a0) * i / steps for i in range(steps + 1))]
+
+
+def tube(name, pts, radius, mat):
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = radius
+    cu.bevel_resolution = 6
+    sp = cu.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for pnt, co in zip(sp.points, pts):
+        pnt.co = (*co, 1)
+    obj = link(bpy.data.objects.new(name, cu))
+    obj = mesh_from(obj, name)
+    obj.data.materials.append(mat)
+    smooth(obj)
+    return obj
+
+
+def build_max(mats):
+    """AirPods Max: two rounded-rectangle ear cups with cushions, telescoping steel arms, a steel frame and mesh canopy."""
+    parts = []
+    cup_x, cup_h = 7.3, 7.0
+    for sx in (-1, 1):
+        cup = rounded_box(f"Cup{sx}", 5.6, 2.5, cup_h, 2.3, 0.9)
+        cup.location = (sx * cup_x, 0, 0)          # mesh is centred on its origin
+        cup.rotation_euler = (0, 0, math.radians(90))
+        cup.data.materials.append(mats["plastic"])
+        clean_normals(cup)
+        cushion = rounded_box(f"Cushion{sx}", 5.3, 2.1, cup_h - 0.4, 2.15, 0.95)
+        cushion.location = (sx * (cup_x - 2.05), 0, 0)
+        cushion.rotation_euler = (0, 0, math.radians(90))
+        cushion.data.materials.append(mats["silicone"])
+        clean_normals(cushion)
+        # telescoping arm out of the top of the cup
+        parts += [cup, cushion,
+                  tube(f"Arm{sx}", [(sx * cup_x, 0, cup_h / 2 - 0.3), (sx * cup_x, 0, cup_h / 2 + 2.2)], 0.2, mats["chrome"])]
+    # Digital Crown and noise-control button on the right cup
+    parts.append(tube("Crown", [(cup_x + 0.6, -1.2, cup_h / 2 - 0.15), (cup_x + 0.6, -1.2, cup_h / 2 + 0.35)], 0.42, mats["chrome"]))
+    parts.append(tube("Button", [(cup_x + 0.6, 1.0, cup_h / 2 - 0.1), (cup_x + 0.6, 1.0, cup_h / 2 + 0.12)], 0.32, mats["chrome"]))
+
+    # steel frame: two parallel arches; canopy: a band slung just underneath them
+    top_z = cup_h / 2 + 2.2
+    apex = 15.2 - cup_h / 2
+    cz = (cup_x ** 2 + top_z ** 2 - apex ** 2) / (2 * (top_z - apex))
+    radius = apex - cz
+    arch = arc_points(radius, cz, cup_x, top_z)
+    for y in (-1.85, 1.85):
+        parts.append(tube(f"Frame{y}", [(x, y, z) for x, z in arch], 0.16, mats["chrome"]))
+    parts.append(tube("Joint", [(-cup_x, -1.85, top_z), (-cup_x, 1.85, top_z)], 0.2, mats["chrome"]))
+    parts.append(tube("Joint2", [(cup_x, -1.85, top_z), (cup_x, 1.85, top_z)], 0.2, mats["chrome"]))
+    inner = arc_points(radius - 0.9, cz, cup_x - 0.4, top_z - 0.3, steps=72)[6:-6]
+    me = bpy.data.meshes.new("Canopy")
+    bm = bmesh.new()
+    rows = [[bm.verts.new((x, y, z)) for x, z in inner] for y in (-1.7, 1.7)]
+    for i in range(len(inner) - 1):
+        bm.faces.new((rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]))
+    bm.to_mesh(me)
+    bm.free()
+    canopy = link(bpy.data.objects.new("Canopy", me))
+    add_mod(canopy, "SOLIDIFY", thickness=0.12)
+    add_mod(canopy, "SUBSURF", levels=1, render_levels=1)
+    apply_all(canopy)
+    canopy.data.materials.append(mats["silicone"])
+    smooth(canopy)
+    parts.append(canopy)
+    return parts
+
+
+def shot_max(scene, mats, azimuth, elevation, margin):
+    parts = build_max(mats)
+    bpy.context.view_layer.update()
+    camera(scene, (0, 0, 4), 80, elevation, azimuth=azimuth, ortho=24)
+    bpy.context.view_layer.update()
+    frame(scene, parts, margin)
+
+
 def shot_buds(p, mats, scene, tray=False):
     roots = []
     allparts = []
@@ -719,16 +829,18 @@ def shot_closed(p, mats, scene):
 
 def shot_open(p, mats, scene):
     w, h = p["case_w"], p["case_h"]
-    split = h * 0.71
+    split = h * p.get("split", 0.71)
+    cb = dict(x=1.4, z=0.55, yaw=22, tilt=10, scale=1.2) | p.get("case_bud", {})
     buds = []
     allparts = []
-    for i, (x, mirror) in enumerate(((-1.4, False), (1.4, True))):
+    for i, (x, mirror) in enumerate(((-cb["x"], False), (cb["x"], True))):
         root, parts = build_bud(f"CaseBud{i}", p, mats, mirror=mirror)
-        # stems down into the case, heads tilted so the eartips point inward and forward
-        root.matrix_world = (Matrix.Translation((x, -0.05, split + 0.55))
-                             @ Matrix.Rotation(math.radians(-22 if mirror else 22), 4, "Z")
-                             @ Matrix.Rotation(math.radians(10 if mirror else -10), 4, "Y")
-                             @ Matrix.Diagonal((1.2, 1.2, 1.2, 1)))
+        # stems down into the case, heads tilted so the ear side points inward and forward
+        k = cb["scale"]
+        root.matrix_world = (Matrix.Translation((x, -0.05, split + cb["z"]))
+                             @ Matrix.Rotation(math.radians(-cb["yaw"] if mirror else cb["yaw"]), 4, "Z")
+                             @ Matrix.Rotation(math.radians(cb["tilt"] if mirror else -cb["tilt"]), 4, "Y")
+                             @ Matrix.Diagonal((k, k, k, 1)))
         bpy.context.view_layer.update()
         buds.append(dict(body=parts[0]))
         allparts += parts
@@ -763,7 +875,14 @@ def main():
             scene = reset_scene()
             mats = style_materials(st) if st else materials()
             shadow = False
-            if shot == "buds":
+            if p.get("kind") == "max":
+                # front view for "connected" and the tray; three-quarter views for the other two
+                res = {"tray": (230, 256), "buds": (720, 800)}.get(shot, (760, 800))
+                setup(scene, res)
+                view = {"buds": (0, 4), "tray": (0, 4), "case": (32, 12), "closed": (-32, 12)}[shot]
+                shot_max(scene, mats, view[0], view[1], 1.08)
+                name = {"buds": "buds.png", "tray": "tray.png", "case": "case.png", "closed": "case-closed.png"}[shot]
+            elif shot == "buds":
                 setup(scene, (800, 660))
                 shot_buds(p, mats, scene)
                 name = "buds.png"

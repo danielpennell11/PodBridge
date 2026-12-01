@@ -229,6 +229,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     void IAppHost.ShowLog() => ShowLog();
 
     public Updater Updates => _updater;
+    public Task<string> DiagnosticsAsync() => Diagnostics.BuildAsync(_s, _devices, _endpoints, _updater);
     public void Notify(string text) => _tray.ShowBalloonTip(4000, "PodBridge", text, ToolTipIcon.Info);
     public void Quit() => ExitThread();
 

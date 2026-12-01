@@ -14,6 +14,7 @@ internal interface IAppHost
     void ShowLog();
     void Restart();
     Updater Updates { get; }
+    Task<string> DiagnosticsAsync();
     void Notify(string text);
     void Quit();
 }
@@ -516,6 +517,16 @@ internal sealed class SettingsForm : Form, IMessageFilter
     {
         Group(
             new SettingsRow("Scan log", "Everything PodBridge hears and does, live.", Button("Open", () => _host.ShowLog())),
+            new SettingsRow("Copy diagnostics", "Versions, your Bluetooth adapter, pairs and recent log, for a bug report. Includes your AirPods' names.",
+                Button("Copy", async () =>
+                {
+                    try
+                    {
+                        Clipboard.SetText(await _host.DiagnosticsAsync());
+                        _host.Notify("Diagnostics copied. Paste them into a GitHub issue or a message.");
+                    }
+                    catch (Exception ex) { _host.Notify("Couldn't copy diagnostics: " + ex.Message); }
+                })),
             new SettingsRow("Save Bluetooth broadcasts to the log file", "Useful for troubleshooting; the file is capped at 5 MB.",
                 Switch(Cfg.LogAdvertisementsToFile, v => { Cfg.LogAdvertisementsToFile = v; Log.WriteAdvertisementsToFile = v; })),
             new SettingsRow("Settings file", "For values not shown here. Restart PodBridge after editing.",

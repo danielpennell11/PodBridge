@@ -416,14 +416,20 @@ internal sealed class SettingsForm : Form, IMessageFilter
                         _host.ForgetDevice(dev);
                         BeginInvoke((MethodInvoker)(() => ShowPage(_page)));
                     }, PillStyle.Destructive)));
+            if (ImageStore.HasBuiltIn(d.Profile.ModelHex))
+                Note($"PodBridge includes images for {ProximityMessage.KnownName(d.Profile.ModelHex) ?? "this model"}. Choose your own to replace any of them; Reset brings the built-in one back.", 40);
         }
         Note("Each pair needs its own Bluetooth name in Windows. If two pairs share a name, rename one on your iPhone and pair it with this PC again.", 40);
     }
 
     ImagePicker Picker(DeviceState d, ImageSlot slot, Pose pose)
     {
-        var img = ImageStore.For(d.Profile).Get(slot);
-        var picker = new ImagePicker(img, pose, slot == ImageSlot.Tray);
+        var imgs = ImageStore.For(d.Profile);
+        var img = imgs.Get(slot);
+        // Remove only applies to the user's own image; with a built-in image for this model it's "Reset".
+        string? removeLabel = !imgs.Custom.Contains(slot) ? null
+            : ImageStore.HasBuiltIn(d.Profile.ModelHex) ? "Reset" : "Remove";
+        var picker = new ImagePicker(img, pose, slot == ImageSlot.Tray, removeLabel);
         picker.Size = new Size(S(250), S(44));
         picker.ChooseClicked += () =>
         {
@@ -745,21 +751,22 @@ internal sealed class ImagePicker : Control
     readonly Pose _pose;
     readonly bool _small;
     readonly PillButton _choose = new("Choose…", PillStyle.Secondary) { FontSize = 9f };
-    readonly PillButton _remove = new("Remove", PillStyle.Destructive) { FontSize = 9f };
+    readonly PillButton _remove;
 
     public event Action? ChooseClicked, RemoveClicked;
 
     int S(int v) => LogicalToDeviceUnits(v);
 
-    public ImagePicker(Image? image, Pose pose, bool small)
+    public ImagePicker(Image? image, Pose pose, bool small, string? removeLabel)
     {
+        _remove = new PillButton(removeLabel ?? "Remove", removeLabel == "Reset" ? PillStyle.Secondary : PillStyle.Destructive) { FontSize = 9f };
         _image = image;
         _pose = pose;
         _small = small;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Controls.Add(_choose);
         Controls.Add(_remove);
-        _remove.Visible = image != null;
+        _remove.Visible = removeLabel != null;
         _choose.Click += (_, _) => ChooseClicked?.Invoke();
         _remove.Click += (_, _) => RemoveClicked?.Invoke();
     }

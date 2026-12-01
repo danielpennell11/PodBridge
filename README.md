@@ -44,9 +44,13 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 
 PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks for a new release and downloads it in the background. It installs the update (a quick restart) when no AirPods are connected and no PodBridge window is open. To check right away, use **Check Now** in Settings › About (or **Check for Updates** in the tray menu); once an update is downloaded it offers **Restart to Update**.
 
-## Your own images
+## Images
 
-Choose them in **Settings › Devices**. Each pair has slots for **Earbuds**, **Open case**, **Closed case** and **Tray icon**. They're stored in `%AppData%\PodBridge\images\<name>\`:
+PodBridge comes with images for AirPods Pro 2 (USB-C) and AirPods Pro 3, used automatically for those models. Other models get simple drawings until you choose your own.
+
+### Your own images
+
+Choose them in **Settings › Devices** to replace the built-in ones (**Reset** brings those back). Each pair has slots for **Earbuds**, **Open case**, **Closed case** and **Tray icon**. They're stored in `%AppData%\PodBridge\images\<name>\`:
 
 ```
 buds.png          earbuds: while connected

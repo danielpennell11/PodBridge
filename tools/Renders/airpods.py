@@ -1,0 +1,550 @@
+"""
+Renders PodBridge's built-in AirPods images with Blender (original models, no Apple artwork).
+
+    (unset OCIO first so Blender uses its own colour config)
+    blender -b -P tools/Renders/airpods.py -- --out Assets/Devices [--models 2720,2420] [--shots buds,case,closed,tray] [--samples 256]
+
+Writes <out>/<model>/{buds,case,case-closed,tray}.png on transparent backgrounds.
+Units are centimetres (1 Blender unit = 1 cm of the real product).
+"""
+import argparse
+import math
+import os
+import sys
+
+import bpy
+import bmesh
+from mathutils import Euler, Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
+
+# ---------------------------------------------------------------------------------------------
+# Model parameters. Model IDs are as PodBridge sees them (advertisement byte order).
+
+MODELS = {
+    # AirPods Pro 2 (USB-C): longer stem, bean-shaped head, case with a lanyard loop.
+    "2420": dict(
+        head_r=0.92, head_scale=(1.0, 0.90, 0.86), bulge=(0.36, -0.10, -0.12), bulge_r=0.62,
+        stem_len=1.45, stem_r=0.27, stem_tilt=5,
+        tip_r=0.50, tip_len=0.50,
+        case_w=6.06, case_d=2.17, case_h=4.52, case_r=1.45, edge_r=0.98, lanyard=True,
+    ),
+    # AirPods Pro 3: rounder, slightly larger head and a shorter stem; slimmer case, no loop.
+    "2720": dict(
+        head_r=0.98, head_scale=(1.0, 0.94, 0.92), bulge=(0.34, -0.08, -0.10), bulge_r=0.64,
+        stem_len=1.20, stem_r=0.29, stem_tilt=4,
+        tip_r=0.52, tip_len=0.46,
+        case_w=6.00, case_d=2.10, case_h=4.40, case_r=1.50, edge_r=0.95, lanyard=False,
+    ),
+}
+
+# ---------------------------------------------------------------------------------------------
+# Scene helpers
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    return scene
+
+
+def link(obj):
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def material(name, color, roughness, metallic=0.0, sss=0.0, coat=0.0, emission=None, strength=0.0, spec=0.5):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = roughness
+    b.inputs["Metallic"].default_value = metallic
+    b.inputs["Specular IOR Level"].default_value = spec
+    if sss:
+        b.inputs["Subsurface Weight"].default_value = sss
+        b.inputs["Subsurface Radius"].default_value = (0.08, 0.07, 0.06)
+        b.inputs["Subsurface Scale"].default_value = 0.2
+    if coat:
+        b.inputs["Coat Weight"].default_value = coat
+        b.inputs["Coat Roughness"].default_value = 0.05
+    if emission:
+        b.inputs["Emission Color"].default_value = (*emission, 1)
+        b.inputs["Emission Strength"].default_value = strength
+    return m
+
+
+def materials():
+    return dict(
+        plastic=material("Plastic", (0.90, 0.90, 0.905), 0.16, sss=0.03, coat=0.6, spec=0.55),
+        plastic_matte=material("PlasticMatte", (0.70, 0.70, 0.71), 0.35, sss=0.03),
+        silicone=material("Silicone", (0.86, 0.86, 0.86), 0.55, sss=0.25, spec=0.3),
+        mesh=material("Mesh", (0.012, 0.012, 0.014), 0.85, spec=0.08),
+        chrome=material("Chrome", (0.80, 0.80, 0.82), 0.12, metallic=1.0),
+        led=material("Led", (0.1, 0.9, 0.2), 0.3, emission=(0.15, 1.0, 0.3), strength=4.0),
+        dark=material("Dark", (0.02, 0.02, 0.024), 0.45, spec=0.3),
+    )
+
+
+def mesh_from(obj, name):
+    """Freezes an object (metaball, modifiers) into a plain mesh object."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+    new = bpy.data.objects.new(name, me)
+    new.matrix_world = obj.matrix_world.copy()
+    link(new)
+    bpy.data.objects.remove(obj)
+    return new
+
+
+def smooth(obj):
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+
+def add_mod(obj, kind, **kw):
+    m = obj.modifiers.new(kind.lower(), kind)
+    for k, v in kw.items():
+        setattr(m, k, v)
+    return m
+
+
+def apply_all(obj):
+    bpy.context.view_layer.objects.active = obj
+    for m in list(obj.modifiers):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def boolean(obj, cutter, op):
+    add_mod(obj, "BOOLEAN", object=cutter, operation=op, solver="EXACT")
+    apply_all(obj)
+
+
+def bvh(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.transform(obj.matrix_world)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    return tree
+
+
+def on_surface(tree, origin, direction):
+    """Raycasts onto a surface; returns (point, normal)."""
+    hit = tree.ray_cast(Vector(origin), Vector(direction).normalized())
+    if hit[0] is None:
+        raise RuntimeError(f"ray from {origin} missed")
+    return hit[0], hit[1]
+
+
+def decal(name, mat, point, normal, size, depth=0.05, sink=0.03, spin=0.0):
+    """A flattened ellipsoid pressed into a surface, aligned to its normal: grilles, sensors, LEDs."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=1.0)
+    bm.to_mesh(me)
+    bm.free()
+    obj = link(bpy.data.objects.new(name, me))
+    rot = Vector(normal).to_track_quat("Z", "Y")
+    obj.matrix_world = (Matrix.Translation(Vector(point) - Vector(normal) * sink)
+                        @ rot.to_matrix().to_4x4()
+                        @ Matrix.Rotation(math.radians(spin), 4, "Z")
+                        @ Matrix.Diagonal((size[0], size[1], depth, 1)))
+    obj.data.materials.append(mat)
+    smooth(obj)
+    return obj
+
+
+# ---------------------------------------------------------------------------------------------
+# Earbud
+
+
+def build_bud(name, p, mats, mirror=False):
+    """One earbud in its own frame: head at the origin, stem down (-Z), eartip toward +X (−X if mirrored)."""
+    s = -1.0 if mirror else 1.0
+    mb = bpy.data.metaballs.new(name + "Meta")
+    mb.resolution = 0.035
+    mb.render_resolution = 0.035
+    mb.threshold = 0.6
+    head = mb.elements.new(type="ELLIPSOID")
+    head.co = (0, 0, 0)
+    head.radius = p["head_r"]
+    head.size_x, head.size_y, head.size_z = p["head_scale"]
+    bulge = mb.elements.new(type="BALL")
+    bulge.co = (s * p["bulge"][0], p["bulge"][1], p["bulge"][2])
+    bulge.radius = p["bulge_r"]
+    # stem: a rounded box, leaning a little toward the face
+    stem = mb.elements.new(type="CUBE")
+    half = p["stem_len"] / 2
+    stem.co = (-s * 0.14, 0.12, -0.62 - half)
+    stem.radius = p["stem_r"]
+    stem.size_x, stem.size_y, stem.size_z = 0.06, 0.025, half
+    stem.rotation = Euler((math.radians(-p["stem_tilt"]), 0, 0)).to_quaternion()
+    neck = mb.elements.new(type="ELLIPSOID")
+    neck.co = (-s * 0.13, 0.10, -0.62)
+    neck.radius = 0.42
+    neck.size_x, neck.size_y, neck.size_z = 1.0, 0.9, 1.6
+
+    meta = link(bpy.data.objects.new(name + "MetaObj", mb))
+    body = mesh_from(meta, name)
+    body.data.materials.append(mats["plastic"])
+    add_mod(body, "CORRECTIVE_SMOOTH", iterations=6, factor=0.5)
+    apply_all(body)
+    smooth(body)
+    tree = bvh(body)
+    parts = [body]
+
+    # Eartip: a soft silicone dome on the ear side, angled forward and down.
+    d = Vector((s * 1.0, -0.42, -0.22)).normalized()
+    base_pt, base_n = on_surface(tree, Vector((s * 0.2, -0.05, -0.12)) + d * 3, -d)
+    tip = build_eartip(name + "Tip", p, mats)
+    tip.matrix_world = Matrix.Translation(base_pt - d * 0.12) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    parts.append(tip)
+
+    # Black mesh vent on top of the head, and the skin-detect sensor on the outer face.
+    pt, n = on_surface(tree, (s * -0.12, -0.12, 3.0), (0, 0, -1))
+    parts.append(decal(name + "Vent", mats["mesh"], pt, n, (0.13, 0.24), sink=0.025, spin=s * 28))
+    pt, n = on_surface(tree, (s * 0.15, 3, 0.05), (0, -1, 0))
+    parts.append(decal(name + "Sensor", mats["dark"], pt, n, (0.14, 0.22), sink=0.03))
+
+    # Chrome tip on the stem with the mic slot.
+    bottom = Vector((-s * 0.12, 0.10, -0.55 - p["stem_len"]))
+    pt, n = on_surface(tree, bottom + Vector((0, 0, -2)), (0, 0, 1))
+    parts.append(decal(name + "Cap", mats["chrome"], pt, n, (0.2, 0.13), sink=0.04, depth=0.05))
+    pt2, n2 = on_surface(tree, bottom + Vector((0, -1.0, 0.25)), (0, 1, 0))
+    parts.append(decal(name + "Mic", mats["chrome"], pt2, n2, (0.16, 0.06), sink=0.025, depth=0.04))
+    parts.append(decal(name + "MicSlot", mats["dark"], pt2, n2, (0.11, 0.025), sink=0.012, depth=0.04))
+
+    root = link(bpy.data.objects.new(name + "Root", None))
+    for o in parts:
+        o.parent = root
+    return root, parts
+
+
+def build_eartip(name, p, mats):
+    """Silicone tip along +Z from its base: a rounded frustum with a dark nozzle in the middle."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    r0, r1, L = p["tip_r"], p["tip_r"] * 0.86, p["tip_len"]
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=64, radius1=r0, radius2=r1, depth=L,
+                          matrix=Matrix.Translation((0, 0, L / 2)))
+    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if abs(e.verts[0].co.z - L) < 1e-4 and abs(e.verts[1].co.z - L) < 1e-4],
+                    offset=min(L * 0.9, r1 * 0.75), segments=12, profile=0.62, affect="EDGES")
+    bm.to_mesh(me)
+    bm.free()
+    tip = link(bpy.data.objects.new(name, me))
+    tip.data.materials.append(mats["silicone"])
+    add_mod(tip, "SUBSURF", levels=2, render_levels=2)
+    apply_all(tip)
+    smooth(tip)
+    nozzle = decal(name + "Nozzle", mats["dark"], (0, 0, L + 0.005), (0, 0, 1), (r1 * 0.26, r1 * 0.26), depth=0.05, sink=0.045)
+    nozzle.parent = tip
+    return tip
+
+
+# ---------------------------------------------------------------------------------------------
+# Case
+
+
+def rounded_box(name, w, d, h, corner, edge):
+    """Case shell: front-view corners rounded by `corner`, front/back edges rounded by `edge`."""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((w, d, h, 1)))
+    # 1) the four edges running front-to-back (Y) give the rounded-rectangle outline
+    ys = [e for e in bm.edges if abs((e.verts[0].co - e.verts[1].co).normalized().y) > 0.99]
+    bmesh.ops.bevel(bm, geom=ys, offset=corner, segments=16, profile=0.5, affect="EDGES")
+    # 2) then round every edge around the front and back faces
+    bm.edges.ensure_lookup_table()
+    rim = [e for e in bm.edges if abs(e.verts[0].co.y) > d / 2 - 1e-4 and abs(e.verts[1].co.y) > d / 2 - 1e-4
+           and abs(e.verts[0].co.y - e.verts[1].co.y) < 1e-4
+           and all(len(f.verts) for f in e.link_faces)
+           and any(abs(f.normal.y) < 0.99 for f in e.link_faces)]
+    bmesh.ops.bevel(bm, geom=rim, offset=edge, segments=12, profile=0.5, affect="EDGES")
+    bm.to_mesh(me)
+    bm.free()
+    obj = link(bpy.data.objects.new(name, me))
+    obj.location.z = h / 2
+    smooth(obj)
+    return obj
+
+
+def clean_normals(obj):
+    """Large flat faces next to tight bevels shade with streaks; weighting normals by face area fixes it."""
+    smooth(obj)
+    add_mod(obj, "WEIGHTED_NORMAL", mode="FACE_AREA", weight=50, keep_sharp=True)
+
+
+def slab(name, zmin, zmax, w=20, d=20):
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0, 0, (zmin + zmax) / 2)) @ Matrix.Diagonal((w, d, zmax - zmin, 1)))
+    bm.to_mesh(me)
+    bm.free()
+    return link(bpy.data.objects.new(name, me))
+
+
+def half_case(name, p, below, split, cap=False, wall=0.11):
+    """Cuts the rounded case at `split` (a clean bisect, no booleans). The cut edge gets real wall
+    thickness so the seam reads as a fine dark line and an open lid shows its rim. `cap` closes the
+    cut with a flat deck (the base's top when open)."""
+    box = rounded_box(name, p["case_w"], p["case_d"], p["case_h"], p["case_r"], p["edge_r"])
+    bm = bmesh.new()
+    bm.from_mesh(box.data)
+    bm.transform(Matrix.Translation(box.location))   # matrix_world isn't updated yet
+    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, split), plane_no=(0, 0, 1),
+                           clear_outer=below, clear_inner=not below)
+    if cap:
+        boundary = [e for e in bm.edges if e.is_boundary]
+        bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
+    bm.to_mesh(box.data)
+    bm.free()
+    box.matrix_world = Matrix.Identity(4)
+    smooth(box)
+    if cap:
+        for poly in box.data.polygons:
+            if abs(poly.normal.z) > 0.999 and abs(poly.center.z - split) < 1e-3:
+                poly.use_smooth = False
+    else:
+        add_mod(box, "SOLIDIFY", thickness=wall, offset=-1, use_even_offset=True, use_rim=True)
+        apply_all(box)
+    return box
+
+
+def build_case(p, mats, open_angle=0.0, buds=None):
+    w, d, h = p["case_w"], p["case_d"], p["case_h"]
+    split = h * 0.71
+    gap = 0.015
+
+    base = half_case("Base", p, True, split - gap, cap=bool(open_angle))
+    lid = half_case("Lid", p, False, split + gap)
+    base.data.materials.append(mats["plastic"])
+    lid.data.materials.append(mats["plastic"])
+    parts = [base]
+
+    if open_angle:
+        # inside of the lid a touch greyer, like the real moulding in shadow
+        lid.data.materials.append(mats["plastic_matte"])
+        for poly in lid.data.polygons:
+            if poly.normal.z < -0.2 or (abs(poly.center.x) < w / 2 - 0.15 and abs(poly.center.y) < d / 2 - 0.15):
+                poly.material_index = 1
+        if buds:
+            for b in buds:
+                pocket = b["body"].copy()
+                pocket.data = b["body"].data.copy()
+                link(pocket)
+                pocket.matrix_world = b["body"].matrix_world @ Matrix.Diagonal((1.07, 1.07, 1.07, 1))
+                bpy.context.view_layer.update()
+                boolean(base, pocket, "DIFFERENCE")
+                bpy.data.objects.remove(pocket)
+
+        hinge_y, hinge_z = d / 2 - 0.06, split
+        lid.matrix_world = (Matrix.Translation((0, hinge_y, hinge_z)) @ Matrix.Rotation(math.radians(-open_angle), 4, "X")
+                            @ Matrix.Translation((0, -hinge_y, -hinge_z)))
+        # the steel hinge between the halves
+        me = bpy.data.meshes.new("Hinge")
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=0.15, radius2=0.15, depth=1.0,
+                              matrix=Matrix.Translation((0, hinge_y - 0.2, hinge_z + 0.04)) @ Matrix.Rotation(math.pi / 2, 4, "Y"))
+        bm.to_mesh(me)
+        bm.free()
+        hinge = link(bpy.data.objects.new("Hinge", me))
+        hinge.data.materials.append(mats["chrome"])
+        smooth(hinge)
+        parts.append(hinge)
+    parts.append(lid)
+    clean_normals(base)
+    clean_normals(lid)
+
+    # status light on the front
+    tree = bvh(base)
+    pt, n = on_surface(tree, (0, -5, split * 0.62), (0, 1, 0))
+    parts.append(decal("Led", mats["led"], pt, n, (0.075, 0.075), depth=0.02, sink=0.012))
+    if p["lanyard"]:
+        pt, n = on_surface(tree, (5, 0, split * 0.75), (-1, 0, 0))
+        parts.append(decal("Loop", mats["chrome"], pt, n, (0.06, 0.32), depth=0.03, sink=0.02))
+    return parts
+
+
+# ---------------------------------------------------------------------------------------------
+# Lighting, camera, render
+
+
+def setup_render(scene, res, samples):
+    scene.render.engine = "CYCLES"
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = kind
+            prefs.get_devices()
+            if any(dv.type == kind for dv in prefs.devices):
+                for dv in prefs.devices:
+                    dv.use = dv.type == kind
+                scene.cycles.device = "GPU"
+                break
+        except Exception:
+            pass
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = True
+    scene.render.film_transparent = True
+    scene.render.resolution_x, scene.render.resolution_y = res
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    # Prefer a neutral product-shot transform; run without a custom OCIO config to get Blender's own.
+    options = [i.identifier for i in scene.view_settings.bl_rna.properties["view_transform"].enum_items]
+    for vt in ("Khronos PBR Neutral", "Standard", "Un-tone-mapped"):
+        if vt in options:
+            scene.view_settings.view_transform = vt
+            break
+    scene.view_settings.exposure = 0.0
+
+    world = bpy.data.worlds.new("World")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.95, 0.96, 0.98, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.55
+
+    def area(name, loc, power, size, color=(1, 1, 1)):
+        ld = bpy.data.lights.new(name, "AREA")
+        ld.energy = power
+        ld.size = size
+        ld.color = color
+        o = link(bpy.data.objects.new(name, ld))
+        o.location = loc
+        o.rotation_euler = (Vector((0, 0, 1.5)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+        return o
+
+    area("Key", (-10, -14, 16), 9000, 14)
+    area("Fill", (14, -10, 6), 4500, 14)
+    area("Top", (0, 2, 22), 6000, 18)
+    area("Rim", (0, 16, 8), 4000, 14)
+    area("Under", (0, -12, -8), 1500, 12)
+
+
+def camera(scene, target, distance, elevation, azimuth=0.0, lens=110, ortho=None):
+    cd = bpy.data.cameras.new("Cam")
+    cd.lens = lens
+    cd.clip_end = 1000
+    if ortho:
+        cd.type = "ORTHO"
+        cd.ortho_scale = ortho
+    cam = link(bpy.data.objects.new("Cam", cd))
+    el, az = math.radians(elevation), math.radians(azimuth)
+    offset = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * distance
+    cam.location = Vector(target) + offset
+    cam.rotation_euler = (Vector(target) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+    return cam
+
+
+def frame(scene, objs, margin=1.08):
+    """Fits an orthographic camera to the objects' projected bounds."""
+    cam = scene.camera
+    inv = cam.matrix_world.inverted()
+    pts = []
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        for v in list(o.data.vertices)[:: max(1, len(o.data.vertices) // 4000)]:
+            pts.append(inv @ (o.matrix_world @ v.co))
+    xs, ys = [p.x for p in pts], [p.y for p in pts]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    wv, hv = max(xs) - min(xs), max(ys) - min(ys)
+    cam.location = cam.matrix_world @ Vector((cx, cy, 0))
+    aspect = scene.render.resolution_x / scene.render.resolution_y
+    cam.data.ortho_scale = max(wv, hv * aspect) * margin
+
+
+def render(scene, path):
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    print("wrote", path)
+
+
+# ---------------------------------------------------------------------------------------------
+# Shots
+
+
+def shot_buds(p, mats, scene, tray=False):
+    roots = []
+    allparts = []
+    gapx = 0.88 if tray else 0.98
+    for i, (x, mirror) in enumerate(((-gapx, True), (gapx, False))):
+        root, parts = build_bud(f"Bud{i}", p, mats, mirror=mirror)
+        # face the camera with the eartips pointing out to the sides
+        root.matrix_world = Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(math.radians(8 if mirror else -8), 4, "Y")
+        roots.append(root)
+        allparts += parts
+    bpy.context.view_layer.update()
+    camera(scene, (0, 0, -0.6), 40, 24 if not tray else 14, ortho=6)
+    bpy.context.view_layer.update()
+    frame(scene, allparts, 1.06 if tray else 1.12)
+
+
+def shot_closed(p, mats, scene):
+    parts = build_case(p, mats)
+    bpy.context.view_layer.update()
+    camera(scene, (0, 0, p["case_h"] / 2), 40, 6, azimuth=0, ortho=8)
+    bpy.context.view_layer.update()
+    frame(scene, parts, 1.25)
+
+
+def shot_open(p, mats, scene):
+    w, h = p["case_w"], p["case_h"]
+    split = h * 0.71
+    buds = []
+    allparts = []
+    for i, (x, mirror) in enumerate(((-1.4, False), (1.4, True))):
+        root, parts = build_bud(f"CaseBud{i}", p, mats, mirror=mirror)
+        # stems down into the case, heads tilted so the eartips point inward and forward
+        root.matrix_world = (Matrix.Translation((x, -0.05, split + 0.55))
+                             @ Matrix.Rotation(math.radians(-22 if mirror else 22), 4, "Z")
+                             @ Matrix.Rotation(math.radians(10 if mirror else -10), 4, "Y")
+                             @ Matrix.Diagonal((1.2, 1.2, 1.2, 1)))
+        bpy.context.view_layer.update()
+        buds.append(dict(body=parts[0]))
+        allparts += parts
+    allparts += build_case(p, mats, open_angle=102, buds=buds)
+    bpy.context.view_layer.update()
+    camera(scene, (0, 0, h / 2), 40, 24, ortho=8)
+    bpy.context.view_layer.update()
+    frame(scene, allparts, 1.1)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="Assets/Devices")
+    ap.add_argument("--models", default=",".join(MODELS))
+    ap.add_argument("--shots", default="buds,case,closed,tray")
+    ap.add_argument("--samples", type=int, default=256)
+    args = ap.parse_args(argv)
+
+    for model in args.models.split(","):
+        p = MODELS[model]
+        os.makedirs(os.path.join(args.out, model), exist_ok=True)
+        for shot in args.shots.split(","):
+            scene = reset_scene()
+            mats = materials()
+            if shot == "buds":
+                setup_render(scene, (800, 660), args.samples)
+                shot_buds(p, mats, scene)
+                name = "buds.png"
+            elif shot == "tray":
+                setup_render(scene, (256, 230), args.samples)
+                shot_buds(p, mats, scene, tray=True)
+                name = "tray.png"
+            elif shot == "closed":
+                setup_render(scene, (800, 800), args.samples)
+                shot_closed(p, mats, scene)
+                name = "case-closed.png"
+            else:
+                setup_render(scene, (900, 900), args.samples)
+                shot_open(p, mats, scene)
+                name = "case.png"
+            render(scene, os.path.abspath(os.path.join(args.out, model, name)))
+
+
+main()

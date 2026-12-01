@@ -10,6 +10,12 @@ Windows tray app (.NET 8 WinForms, C#) that makes AirPods behave more like they 
 - Settings follow the same design language as the sibling app Switchboard (F:\Apps\Switchboard): sidebar header with the app icon, coloured rounded-square page icons (`Glyphs.cs`, same SVG paths and colours), About page with Updates / Settings and log / Quit rows.
 - The app icon (`PodBridge.ico`, `Assets/app.png`, embedded as `PodBridge.app.png`) is drawn by `tools/IconGen`. To change it, edit `tools/IconGen/Program.cs` and run `dotnet run --project tools/IconGen -- F:\Apps\PodBridge`.
 
+## Built-in AirPods images
+- `Assets/Devices/<model>/{buds,case,case-closed,tray}.png` are embedded and used for any pair of that model unless the user chose their own image (`ImageStore.AddBuiltIn`; Settings shows Reset to go back).
+- They are original Blender renders made by `tools/Renders/airpods.py` (never ship Apple's product photos). Re-render with Blender 5 from the repo root, with the OCIO variable cleared so Blender uses its own colour config:
+  `env -u OCIO "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b -P tools/Renders/airpods.py -- --out Assets/Devices`
+- Model shapes are parameters in `MODELS` at the top of that script; add a model there to add its images.
+
 ## Releases and auto-update
 - Installer and self-update use Velopack (`Updater.cs`, `VelopackApp.Build().Run()` at the top of `Program.Main`).
 - `.github/workflows/release.yml` runs on every push to `main`. It publishes a GitHub release `v<Version>` only when `<Version>` in `PodBridge.csproj` has no release yet.

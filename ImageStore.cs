@@ -9,7 +9,8 @@ namespace PodBridge;
 ///   case-closed.png  closed case: while not connected
 ///   tray.png/.ico    tray icon while this pair is connected
 ///   open\*.png      frame sequence played on the popup when you open the case (sorted by name)
-/// Anything missing falls back to a generic drawing.
+/// Anything not chosen uses the built-in image for that AirPods model (Assets/Devices/&lt;model&gt;/, embedded),
+/// and failing that a generic drawing.
 /// </summary>
 internal static class ImageStore
 {
@@ -18,6 +19,8 @@ internal static class ImageStore
         public Image? Buds, CaseOpen, CaseClosed, TrayPreview;
         public Icon? Tray;
         public List<Image> OpenFrames = new();
+        /// <summary>Slots filled from the user's own files rather than the built-in images.</summary>
+        public HashSet<ImageSlot> Custom = new();
 
         public Image? Get(ImageSlot slot) => slot switch
         {
@@ -67,10 +70,50 @@ All optional; PNG with transparency looks best.
     public static Images For(DeviceProfile p)
     {
         string dir = FolderFor(p);
-        if (Cache.TryGetValue(dir, out var cached)) return cached;
+        string key = dir + "|" + p.ModelHex;
+        if (Cache.TryGetValue(key, out var cached)) return cached;
         var img = Load(dir);
-        Cache[dir] = img;
+        AddBuiltIn(img, p.ModelHex);
+        Cache[key] = img;
         return img;
+    }
+
+    // ---- Built-in images, by AirPods model ----------------------------------------------
+
+    /// <summary>Embedded resource names, e.g. "PodBridge.Devices.2720\buds.png", keyed as "2720/buds.png".</summary>
+    static readonly Lazy<Dictionary<string, string>> BuiltIn = new(() =>
+        typeof(ImageStore).Assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith("PodBridge.Devices.", StringComparison.Ordinal))
+            .ToDictionary(n => n["PodBridge.Devices.".Length..].Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase));
+
+    public static bool HasBuiltIn(string? model) =>
+        model != null && BuiltIn.Value.Keys.Any(k => k.StartsWith(model + "/", StringComparison.OrdinalIgnoreCase));
+
+    static void AddBuiltIn(Images r, string? model)
+    {
+        if (!HasBuiltIn(model)) return;
+        r.Buds ??= LoadBuiltIn(model!, ImageSlot.Buds, 512);
+        r.CaseOpen ??= LoadBuiltIn(model!, ImageSlot.CaseOpen, 512);
+        r.CaseClosed ??= LoadBuiltIn(model!, ImageSlot.CaseClosed, 512);
+        if (r.TrayPreview == null && r.Tray == null)
+        {
+            r.TrayPreview = LoadBuiltIn(model!, ImageSlot.Tray, 64);
+            using var small = LoadBuiltIn(model!, ImageSlot.Tray, 32);
+            if (small != null) r.Tray = TrayIcons.OwnedIcon(small);
+        }
+    }
+
+    static Bitmap? LoadBuiltIn(string model, ImageSlot slot, int maxSize)
+    {
+        if (!BuiltIn.Value.TryGetValue($"{model}/{FileName(slot)}", out var name)) return null;
+        try
+        {
+            using var s = typeof(ImageStore).Assembly.GetManifestResourceStream(name);
+            if (s == null) return null;
+            using var src = Image.FromStream(s);
+            return Scale(src, maxSize);
+        }
+        catch { return null; }
     }
 
     public static void Reload()
@@ -98,6 +141,10 @@ All optional; PNG with transparency looks best.
             r.CaseClosed = LoadScaled(Path.Combine(dir, FileName(ImageSlot.CaseClosed)), 512);
             r.TrayPreview = LoadScaled(Path.Combine(dir, FileName(ImageSlot.Tray)), 64);
             r.Tray = LoadTray(dir);
+            if (r.Buds != null) r.Custom.Add(ImageSlot.Buds);
+            if (r.CaseOpen != null) r.Custom.Add(ImageSlot.CaseOpen);
+            if (r.CaseClosed != null) r.Custom.Add(ImageSlot.CaseClosed);
+            if (r.TrayPreview != null || r.Tray != null) r.Custom.Add(ImageSlot.Tray);
             string open = Path.Combine(dir, "open");
             if (Directory.Exists(open))
             {
@@ -123,20 +170,25 @@ All optional; PNG with transparency looks best.
         {
             using var fs = File.OpenRead(path);
             using var src = Image.FromStream(fs);
-            double scale = Math.Min(1.0, (double)maxSize / Math.Max(src.Width, src.Height));
-            int w = Math.Max(1, (int)(src.Width * scale)), h = Math.Max(1, (int)(src.Height * scale));
-            var bmp = new Bitmap(w, h);
-            using var g = Graphics.FromImage(bmp);
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.DrawImage(src, 0, 0, w, h);
-            return bmp;
+            return Scale(src, maxSize);
         }
         catch (Exception ex)
         {
             Log.Event($"Couldn't read {path}: {ex.Message}");
             return null;
         }
+    }
+
+    static Bitmap Scale(Image src, int maxSize)
+    {
+        double scale = Math.Min(1.0, (double)maxSize / Math.Max(src.Width, src.Height));
+        int w = Math.Max(1, (int)(src.Width * scale)), h = Math.Max(1, (int)(src.Height * scale));
+        var bmp = new Bitmap(w, h);
+        using var g = Graphics.FromImage(bmp);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(src, 0, 0, w, h);
+        return bmp;
     }
 
     static Icon? LoadTray(string dir)

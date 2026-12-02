@@ -588,7 +588,7 @@ internal sealed class SettingsForm : Form, IMessageFilter
             PillButton? update = null;
             update = Button("Update and Restart", async () =>
             {
-                update!.Enabled = false;
+                update!.ShowBusy("Downloading…");
                 string result = await u.UpdateNowAsync();
                 if (IsDisposed) return;
                 if (result.Length > 0) { _host.Notify(result); if (_page == 5) ShowPage(5); }
@@ -598,8 +598,10 @@ internal sealed class SettingsForm : Form, IMessageFilter
         PillButton? check = null;
         check = Button("Check Now", async () =>
         {
-            check!.Enabled = false;
+            check!.ShowBusy("Checking for Updates…");
+            var shown = Task.Delay(800);   // long enough to see, even when GitHub answers instantly
             string result = await u.CheckAsync();
+            await shown;
             if (IsDisposed) return;
             if (_page == 5) ShowPage(5);
             _host.Notify(result);

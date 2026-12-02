@@ -287,6 +287,16 @@ internal sealed class PillButton : PaintedControl
 
     protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
 
+    /// <summary>Greys the button out with a new label (e.g. "Checking…"), keeping its right edge in place.</summary>
+    public void ShowBusy(string text)
+    {
+        int right = Right;
+        Enabled = false;
+        Text = text;
+        Size = Measure(Height);
+        Left = right - Width;
+    }
+
     public Size Measure(int height)
     {
         using var g = CreateGraphics();
@@ -324,8 +334,10 @@ internal sealed class PillButton : PaintedControl
         }
         if (!Enabled)
         {
-            back = _style == PillStyle.Primary ? Color.FromArgb(110, t.Accent) : back;
-            fore = Color.FromArgb(140, fore);
+            // Text is drawn opaque (TextRenderer ignores alpha), so fade by mixing toward the card colour.
+            back = _style == PillStyle.Primary ? Draw.Mix(t.Accent, t.Card, 0.45f)
+                 : back.A > 0 ? Draw.Mix(back, t.Card, 0.4f) : back;
+            fore = _style == PillStyle.Primary ? Draw.Mix(Color.White, back, 0.3f) : Draw.Mix(fore, t.Card, 0.55f);
         }
         if (back.A > 0) Draw.FillRounded(g, back, r, r.Height / 2);
         Draw.Centered(g, Text, Theme.BodyStrong(FontSize), ClientRectangle, fore);

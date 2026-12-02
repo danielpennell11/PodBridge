@@ -126,3 +126,32 @@ public class WhatsNewTests
     [Fact]
     public void Every_release_has_notes() => Assert.NotNull(WhatsNew.Current);
 }
+
+/// <summary>Pausing and resuming as AirPods go in and out.</summary>
+public class EarRulesTests
+{
+    [Theory]
+    [InlineData(2, 1, EarAction.Pause)]     // one out: pause
+    [InlineData(2, 0, EarAction.Pause)]
+    [InlineData(1, 0, EarAction.None)]      // already paused at one
+    [InlineData(1, 2, EarAction.Resume)]    // both back in
+    [InlineData(0, 1, EarAction.None)]
+    public void Either_out(int before, int now, EarAction expected) =>
+        Assert.Equal(expected, EarRules.Decide(before, now, onlyWhenBothOut: false, somethingPaused: true));
+
+    [Theory]
+    [InlineData(2, 1, EarAction.None)]      // one out: keep playing
+    [InlineData(1, 0, EarAction.Pause)]     // last one out: pause
+    [InlineData(2, 0, EarAction.Pause)]
+    [InlineData(0, 1, EarAction.Resume)]    // one back in: resume
+    [InlineData(1, 2, EarAction.None)]
+    public void Both_out(int before, int now, EarAction expected) =>
+        Assert.Equal(expected, EarRules.Decide(before, now, onlyWhenBothOut: true, somethingPaused: true));
+
+    [Fact]
+    public void Never_resumes_what_it_didnt_pause()
+    {
+        Assert.Equal(EarAction.None, EarRules.Decide(1, 2, false, somethingPaused: false));
+        Assert.Equal(EarAction.None, EarRules.Decide(0, 1, true, somethingPaused: false));
+    }
+}

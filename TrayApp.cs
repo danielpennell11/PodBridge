@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.11.0";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.11.1";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -987,8 +987,11 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         if (prev == null) return;
 
         Log.Event($"{d.Name} in-ear changed: {prev} → {now}.");
-        if (prev == 2 && now < 2) Pause();
-        else if (now == 2 && prev < 2 && _media.HasPaused) Resume();
+        switch (EarRules.Decide(prev.Value, now, _s.PauseOnlyWhenBothOut, _media.HasPaused))
+        {
+            case EarAction.Pause: Pause(); break;
+            case EarAction.Resume: Resume(); break;
+        }
     }
 
     void HandleInCase(DeviceState d, ProximityMessage m)

@@ -40,6 +40,8 @@ internal sealed class AppSettings
     public bool NearbyPopup { get; set; } = true;
     public int SnoozeMinutes { get; set; } = 10;
     public bool EarDetection { get; set; } = true;
+    /// <summary>Pause only once both AirPods are out (and resume when one goes back in), instead of either one.</summary>
+    public bool PauseOnlyWhenBothOut { get; set; } = false;
     public bool AutoDisconnectInCase { get; set; } = true;
     public int AutoDisconnectSeconds { get; set; } = 10;
     public bool BatteryPopupOnCaseOpen { get; set; } = true;

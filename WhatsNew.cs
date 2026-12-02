@@ -8,6 +8,10 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.11.1"] = new[]
+        {
+            "New: pause only when both AirPods are out (Settings › Automatic › Pause when).",
+        },
         ["0.11.0"] = new[]
         {
             "A much smaller download: PodBridge now uses Microsoft's .NET 10 runtime.",

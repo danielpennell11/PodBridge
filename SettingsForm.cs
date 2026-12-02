@@ -349,8 +349,9 @@ internal sealed class SettingsForm : Form, IMessageFilter
     {
         Caption("EAR DETECTION");
         Group(
-            new SettingsRow("Pause when you take an AirPod out", "Resumes when both are back in, for players PodBridge paused.",
-                Switch(Cfg.EarDetection, v => Cfg.EarDetection = v)));
+            new SettingsRow("Pause when you take AirPods out", "Resumes when you put them back in, for players PodBridge paused.",
+                Switch(Cfg.EarDetection, v => Cfg.EarDetection = v)),
+            new SettingsRow("Pause when", null, PauseWhenPicker()));
 
         Caption("HAND-OFF");
         Group(
@@ -373,6 +374,14 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.LowBatteryAlerts, v => Cfg.LowBatteryAlerts = v)),
             new SettingsRow("Alert at", null,
                 SliderFor(5, 50, Cfg.LowBatteryPercent, v => $"{v}%", v => Cfg.LowBatteryPercent = v)));
+    }
+
+    SegmentedControl PauseWhenPicker()
+    {
+        var labels = new[] { "Either is out", "Both are out" };
+        var seg = new SegmentedControl(labels, Cfg.PauseOnlyWhenBothOut ? labels[1] : labels[0]) { Size = new Size(S(260), S(30)) };
+        seg.SelectedChanged += v => { Cfg.PauseOnlyWhenBothOut = v == labels[1]; Changed(); };
+        return seg;
     }
 
     SegmentedControl WhenPlayingPicker()

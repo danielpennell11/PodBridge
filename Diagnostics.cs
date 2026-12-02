@@ -21,7 +21,7 @@ internal static class Diagnostics
         var sb = new StringBuilder();
         string version = typeof(Diagnostics).Assembly.GetName().Version?.ToString(3) ?? "?";
         sb.AppendLine($"PodBridge {version} diagnostics, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"Install: {(Updater.IsInstalledCopy ? "Setup" : "developer/portable copy")}, updates {(updater.Enabled ? "on" : "off")}"
+        sb.AppendLine($"Install: {(Updater.IsInstalledCopy ? "Setup" : "developer/portable copy")}, updates {(updater.Enabled ? (s.AutoUpdate ? "on" : "manual") : "off")}"
                       + (updater.Ready != null ? $", {updater.Ready.Version} downloaded" : ""));
         sb.AppendLine($"Windows: {WindowsVersion()}, {(Environment.Is64BitOperatingSystem ? "64" : "32")}-bit, {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}");
         sb.AppendLine($".NET: {Environment.Version}");

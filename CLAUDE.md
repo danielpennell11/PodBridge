@@ -31,4 +31,4 @@ Windows tray app (.NET 10 WinForms, C#; needs the .NET 10 SDK to build) that mak
 - The workflow passes `-p:UpdateUrl=<repo url>`; the csproj embeds it as `AssemblyMetadata("UpdateUrl")`. Builds without it have updates turned off.
 - Keep `VPK_VERSION` in the workflow equal to the Velopack package version in the csproj.
 - The app is framework-dependent (`SelfContained=false`); `vpk pack --framework net10.0-x64-desktop` makes Setup and updates install the .NET 10 Desktop Runtime when missing. Keep that in step with `TargetFramework`.
-- User data lives in `%AppData%\PodBridge` (settings, images, log), separate from the install folder `%LocalAppData%\PodBridge`.
+- User data lives in `%AppData%\PodBridge` (settings, images, log, battery history in `battery\<model>.csv`), separate from the install folder `%LocalAppData%\PodBridge`.

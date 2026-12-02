@@ -23,8 +23,18 @@ internal sealed class Updater
     /// <summary>The release that's downloaded and waiting to be installed, if any.</summary>
     public VelopackAsset? Ready { get; private set; }
 
+    /// <summary>With automatic updates off: a newer version found on GitHub but not downloaded yet.</summary>
+    public string? Available => _available?.TargetFullRelease.Version.ToString();
+    UpdateInfo? _available;
+
+    /// <summary>Raised (with the version) when automatic updates are off and a newer version turns up.</summary>
+    public event Action<string>? FoundUpdate;
+
     /// <summary>Asked before installing automatically; return false to wait (e.g. AirPods in use).</summary>
     public Func<bool> CanRestartNow { get; set; } = () => true;
+
+    /// <summary>When this returns false, nothing happens on its own; Check Now and Restart to Update still work.</summary>
+    public Func<bool> Automatic { get; set; } = () => true;
 
     /// <summary>Called to shut PodBridge down cleanly so the update can be installed.</summary>
     public Action? ExitApp { get; set; }
@@ -72,14 +82,46 @@ internal sealed class Updater
         _busy = true;
         try
         {
+            bool auto = Automatic();
             if (Ready == null && DateTime.Now >= _nextCheck)
             {
                 _nextCheck = DateTime.Now + CheckInterval;
-                await CheckAsync(userAsked: false);
+                if (auto) await CheckAsync(userAsked: false);
+                else await LookAsync();
             }
-            if (Ready != null && CanRestartNow()) InstallNow();
+            if (auto && Ready != null && CanRestartNow()) InstallNow();
         }
         finally { _busy = false; }
+    }
+
+    /// <summary>Automatic updates off: only asks GitHub whether there's a newer version, and says so once.</summary>
+    async Task LookAsync()
+    {
+        try
+        {
+            var info = await _mgr!.CheckForUpdatesAsync();
+            if (info == null) return;
+            bool isNew = Available != info.TargetFullRelease.Version.ToString();
+            _available = info;
+            if (isNew)
+            {
+                Log.Event($"Updates: version {Available} is available (automatic updates are off).");
+                FoundUpdate?.Invoke(Available!);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Updates: check failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Downloads the newest version if needed, then installs it and restarts PodBridge.</summary>
+    public async Task<string> UpdateNowAsync()
+    {
+        string result = Ready != null ? "" : await CheckAsync();
+        if (Ready == null) return result;
+        InstallNow();
+        return "";
     }
 
     /// <summary>Checks GitHub for a newer version and downloads it. Returns a short status line.</summary>
@@ -99,6 +141,7 @@ internal sealed class Updater
             Log.Event($"Updates: downloading version {target.Version}…");
             await _mgr.DownloadUpdatesAsync(info);
             Ready = target;
+            _available = null;
             Log.Event($"Updates: version {target.Version} downloaded; it installs when no AirPods are connected.");
             return $"Version {target.Version} downloaded.";
         }

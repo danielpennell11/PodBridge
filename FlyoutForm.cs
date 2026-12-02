@@ -100,7 +100,7 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         foreach (var tile in _tiles)
         {
             tile.Bounds = new Rectangle(S(12), y, w - S(24), S(150));
-            tile.Bind(busy);
+            tile.Bind(busy, devices.Any(x => x != tile.Device && x.Connected));
             y += S(150) + S(10);
         }
         y += S(2);
@@ -165,10 +165,11 @@ internal sealed class DeviceTile : Control, IBackdropHost
         _button.Click += (_, _) => ToggleClicked?.Invoke(Device);
     }
 
-    public void Bind(bool busy)
+    /// <param name="otherConnected">another pair is connected, so this one's button swaps to it</param>
+    public void Bind(bool busy, bool otherConnected = false)
     {
         var t = Theme.Current;
-        _button.Text = busy ? "Working…" : Device.Connected ? "Disconnect" : "Connect";
+        _button.Text = busy ? "Working…" : Device.Connected ? "Disconnect" : otherConnected ? "Switch" : "Connect";
         _button.Style = Device.Connected ? PillStyle.Secondary : PillStyle.Primary;
         _button.Enabled = !busy && Device.Profile.EndpointName != null;
         var size = _button.Measure(S(28));

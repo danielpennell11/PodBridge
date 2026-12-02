@@ -41,11 +41,17 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 | **Desk calibration** | Settings › Nearby Detection › Calibrate… Hold the open case where you sit for 15 s, so the Connect card only appears when the case is that close. |
 | **Low battery card** | Warns you when a pair runs low and offers to switch to your other pair. |
 | **Mic check** | Each time a pair connects, the scan log says whether its microphone (hands-free mode) is off, which keeps music at full quality. |
+| **Moved to iPhone** | If your iPhone takes the AirPods while they're still in your ears, a card says so with **Bring Back** to move them to the PC again. Turn off in Settings › General. |
+| **Switch pairs** | With one pair connected, pick another in the tray menu or flyout (**Switch**) and PodBridge connects it, then lets go of the first. |
+| **Battery on the tray icon** | While connected, the tray icon shows the lower bud's battery: green when charging, red when low. Choose the style or turn it off in Settings › General. |
+| **Battery history** | Settings › Devices graphs left, right and case battery over the last 24 hours or 7 days, and estimates how long each AirPod lasts per charge. Readings are kept for two weeks. |
 | **Light and dark** | Follows your Windows theme, or pick Light or Dark in Settings › General. Optional frosted glass. |
 
 ## Updates
 
 PodBridge updates itself. Shortly after it starts, and every 4 hours, it checks for a new release and downloads it in the background. It installs the update (a quick restart) when no AirPods are connected and no PodBridge window is open. To check right away, use **Check Now** in Settings › About (or **Check for Updates** in the tray menu); once an update is downloaded it offers **Restart to Update**.
+
+Prefer to update yourself? Turn off **Update automatically** in Settings › About. PodBridge then never downloads or installs anything on its own; it just lets you know once when a new version is out, and **Update and Restart** in Settings › About (or the tray menu) installs it.
 
 ## Images
 

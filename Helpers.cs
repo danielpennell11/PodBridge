@@ -52,9 +52,15 @@ internal static class TrayIcons
 
     static Icon Render(bool connected)
     {
-        int size = Math.Max(16, SystemInformation.SmallIconSize.Width);
+        using var bmp = Glyph(connected, Math.Max(16, SystemInformation.SmallIconSize.Width));
+        return OwnedIcon(bmp);
+    }
+
+    /// <summary>The generic AirPods glyph as a bitmap, in the taskbar's text colour.</summary>
+    public static Bitmap Glyph(bool connected, int size)
+    {
         var color = Theme.TaskbarDark ? Color.White : Color.FromArgb(28, 28, 30);
-        using var bmp = new Bitmap(size, size);
+        var bmp = new Bitmap(size, size);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -65,7 +71,7 @@ internal static class TrayIcons
             Bud(g, 1.6f * s, 1.5f * s, s, mirrored: false, connected, color, stroke);
             Bud(g, 8.4f * s, 1.5f * s, s, mirrored: true, connected, color, stroke);
         }
-        return OwnedIcon(bmp);
+        return bmp;
     }
 
     /// <summary>Icon that owns its handle, so Dispose really frees it.</summary>

@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.11.4";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.0";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -97,13 +97,10 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
 
         Log.Event($"PodBridge {Version} started. Settings file: {AppSettings.FilePath}");
         if (WhatsNew.ShouldShow(_s))
-        {
-            _whatsNewBalloon = true;
-            _tray.ShowBalloonTip(10000, $"PodBridge updated to {Version}", WhatsNew.Current![0] + " Click to see what's new.", ToolTipIcon.Info);
-        }
+            Balloon($"PodBridge updated to {Version}", WhatsNew.Current![0] + " Click to see what's new.", () => OpenSettings(5), 10000);
         _s.Save();
-        _tray.BalloonTipClicked += (_, _) => { if (_whatsNewBalloon) OpenSettings(5); _whatsNewBalloon = false; };
-        _tray.BalloonTipClosed += (_, _) => _whatsNewBalloon = false;
+        _tray.BalloonTipClicked += (_, _) => { var a = _balloonClick; _balloonClick = null; a?.Invoke(); };
+        _tray.BalloonTipClosed += (_, _) => _balloonClick = null;
         foreach (var d in _devices)
             Log.Event($"Device \"{d.Name}\": model {d.Profile.ModelHex ?? "?"}, Windows name {d.Profile.EndpointName ?? "(not learned yet)"}.");
         if (_devices.Count == 0)
@@ -118,9 +115,24 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         UpdateUi();
 
         // Install downloaded updates only while no AirPods are connected and no window is open.
+        _updater.Automatic = () => _s.AutoUpdate;
+        _updater.FoundUpdate += v =>
+        {
+            if (_s.NotifiedUpdate == v) return;   // say so once per version
+            _s.NotifiedUpdate = v;
+            _s.Save();
+            Balloon($"PodBridge {v} is available", "Click to see the update in Settings.", () => OpenSettings(5), 10000);
+        };
         _updater.CanRestartNow = () => !_devices.Any(d => d.Connected) && !_popup.Visible && !_flyout.Visible
             && (_settingsForm == null || _settingsForm.IsDisposed);
         _updater.ExitApp = () => { _s.Save(); ExitThread(); };
+    }
+
+    /// <summary>A Windows notification; <paramref name="onClick"/> runs if you click it.</summary>
+    void Balloon(string title, string text, Action? onClick = null, int ms = 4000, ToolTipIcon icon = ToolTipIcon.Info)
+    {
+        _balloonClick = onClick;
+        _tray.ShowBalloonTip(ms, title, text, icon);
     }
 
     void Post(Action a)
@@ -149,7 +161,8 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
                 Checked = d.Connected,
                 Enabled = !_busy && d.Profile.EndpointName != null,
                 ShortcutKeyDisplayString = right,
-                ToolTipText = d.Connected ? "Click to disconnect" : "Click to connect",
+                ToolTipText = d.Connected ? "Click to disconnect"
+                    : _devices.Any(x => x.Connected) ? "Click to switch to this pair" : "Click to connect",
             };
             _menu.Items.Add(item);
         }
@@ -158,9 +171,15 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         _menu.Items.Add("Scan Log…", null, (_, _) => ShowLog());
         if (_updater.Ready is { } ready)
             _menu.Items.Add($"Restart to update to {ready.Version}", null, (_, _) => _updater.InstallNow());
+        else if (_updater.Available is string available)
+            _menu.Items.Add($"Update to {available}", null, async (_, _) =>
+            {
+                string result = await _updater.UpdateNowAsync();
+                if (result.Length > 0) Notify(result);
+            });
         else if (_updater.Enabled)
             _menu.Items.Add("Check for Updates", null, async (_, _) =>
-                _tray.ShowBalloonTip(4000, "PodBridge", await _updater.CheckAsync(), ToolTipIcon.Info));
+                Notify(await _updater.CheckAsync()));
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Quit PodBridge", null, (_, _) => ExitThread());
     }
@@ -238,7 +257,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
 
     public Updater Updates => _updater;
     public Task<string> DiagnosticsAsync() => Diagnostics.BuildAsync(_s, _devices, _endpoints, _updater);
-    public void Notify(string text) => _tray.ShowBalloonTip(4000, "PodBridge", text, ToolTipIcon.Info);
+    public void Notify(string text) => Balloon("PodBridge", text);
     public void Quit() => ExitThread();
 
     public void Restart()
@@ -268,8 +287,9 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         if (!hk.Registered)
         {
             Log.Event($"Ctrl+Alt+{HotkeyLetter()} is already used by another app. Pick another letter in Settings › General.");
-            _tray.ShowBalloonTip(8000, "Keyboard shortcut unavailable",
-                $"Another app already uses Ctrl+Alt+{HotkeyLetter()}. Choose a different letter in PodBridge Settings › General.", ToolTipIcon.Warning);
+            Balloon("Keyboard shortcut unavailable",
+                $"Another app already uses Ctrl+Alt+{HotkeyLetter()}. Choose a different letter in PodBridge Settings › General.",
+                () => OpenSettings(0), 8000, ToolTipIcon.Warning);
             hk.Dispose();
             return;
         }
@@ -280,8 +300,10 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     void UpdateUi()
     {
         var connected = _devices.FirstOrDefault(d => d.Connected);
-        Icon icon = connected != null ? ImageStore.For(connected.Profile).Tray ?? _iconConnected : _iconIdle;
+        Icon icon = connected == null ? _iconIdle
+            : BatteryIcon(connected) ?? ImageStore.For(connected.Profile).Tray ?? _iconConnected;
         if (!ReferenceEquals(_tray.Icon, icon)) _tray.Icon = icon;
+        if (_staleBatteryIcon != null && !ReferenceEquals(_tray.Icon, _staleBatteryIcon)) { _staleBatteryIcon.Dispose(); _staleBatteryIcon = null; }
 
         var lines = _devices.Select(d =>
         {
@@ -290,6 +312,35 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         }).ToList();
         string tip = lines.Count > 0 ? string.Join("\n", lines) : "PodBridge: no AirPods set up";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
+    }
+
+    Icon? _batteryIcon, _staleBatteryIcon;
+    string? _batteryKey;
+
+    /// <summary>The connected pair's tray icon with its battery level drawn on, or null to show the plain icon.</summary>
+    Icon? BatteryIcon(DeviceState d)
+    {
+        string style = _s.TrayBatteryStyle;
+        if (style == "Off" || TrayBattery.Level(d.SeenWithin(TimeSpan.FromMinutes(5)) ? d.Last : null) is not var (pct, charging))
+            return null;
+        var imgs = ImageStore.For(d.Profile);
+        int size = Math.Max(16, SystemInformation.SmallIconSize.Width);
+        string key = $"{style}|{pct}|{charging}|{_s.LowBatteryPercent}|{size}|{Theme.TaskbarDark}|{imgs.GetHashCode()}|{imgs.TrayPreview?.GetHashCode()}";
+        if (key == _batteryKey && _batteryIcon != null) return _batteryIcon;
+        try
+        {
+            using var glyph = imgs.TrayPreview == null ? TrayIcons.Glyph(true, 64) : null;
+            using var bmp = TrayBattery.Render(imgs.TrayPreview ?? glyph!, size, style, pct, charging, _s.LowBatteryPercent);
+            _staleBatteryIcon ??= _batteryIcon;
+            _batteryIcon = TrayIcons.OwnedIcon(bmp);
+            _batteryKey = key;
+            return _batteryIcon;
+        }
+        catch (Exception ex)
+        {
+            Log.Event("Couldn't draw the battery on the tray icon: " + ex.Message);
+            return null;
+        }
     }
 
     void RefreshFlyout() => _flyout.RefreshIfVisible(_devices, _busy);
@@ -321,7 +372,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         if (_calibration != null && !_calibration.IsDisposed) { _calibration.Activate(); return; }
         if (_devices.Count == 0)
         {
-            _tray.ShowBalloonTip(5000, "PodBridge", "Set up a pair first: connect your AirPods to this PC once.", ToolTipIcon.Info);
+            Balloon("PodBridge", "Set up a pair first: connect your AirPods to this PC once.", ms: 5000);
             return;
         }
         _calibration = new CalibrationForm(_s.PopupMinRssi);
@@ -377,7 +428,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         var d = _popupDevice;
         if (d == null) return;
         if (_popupMode == PopupMode.Offer) _ = ConnectAsync(d, "you clicked Connect");
-        else if (_popupMode == PopupMode.LowBattery && _popupBackup != null) _ = SwitchToBackupAsync(d, _popupBackup);
+        else if (_popupMode == PopupMode.LowBattery && _popupBackup != null) { var b = _popupBackup; _popupBackup = null; _ = SwitchPairsAsync(d, b, "low-battery card", snoozeMinutes: 30); }
         else if (d.Connected) _ = DisconnectAsync(d, auto: false);
     }
 
@@ -535,7 +586,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         return d;
     }
 
-    bool _whatsNewBalloon;   // the notification on screen is the "what's new" one
+    Action? _balloonClick;   // what clicking the notification on screen does
     string? _outputBefore;   // the playback device that was the default before PodBridge switched to AirPods
 
     /// <summary>
@@ -573,6 +624,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     void OnConnectionChanged(DeviceState d)
     {
         Log.Event(d.Connected ? $"{d.Name} connected." : $"{d.Name} disconnected from this PC.");
+        d.LostAt = !d.Connected && DateTime.Now > d.ExpectDisconnectUntil ? DateTime.Now : null;
         if (d.Connected) SwitchOutputTo(d);
         else RestoreOutput();
         d.ResetEar();
@@ -613,6 +665,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         d ??= DefaultTarget();
         if (d == null || _busy) return;
         if (d.Connected) _ = DisconnectAsync(d, auto: false);
+        else if (_devices.FirstOrDefault(x => x.Connected) is { } other) _ = SwitchPairsAsync(other, d, "you switched pairs", snoozeMinutes: _s.SnoozeMinutes);
         else _ = ConnectAsync(d, "menu / hotkey");
     }
 
@@ -667,6 +720,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         try
         {
             Log.Event($"Disconnecting {d.Name}{(auto ? " (back in case)" : "")}…");
+        d.ExpectDisconnect();
             var (ok, detail) = await Task.Run(() => BluetoothAudio.Send(endpoint, connect: false));
             Log.Event(detail);
             // After an automatic release the case is usually still open on the desk: don't offer to reconnect right away.
@@ -720,6 +774,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         d.LastSeen = s.Time;
         d.Last = m;
         d.LastTime = s.Time;
+        BatteryHistory.For(d.Profile)?.Add(new BatterySample(s.Time, m.Left, m.Right, m.Case, m.LeftCharging, m.RightCharging, m.CaseCharging));
         bool caseJustOpened = gap > TimeSpan.FromSeconds(30) && m.InEarCount == 0;
 
         if (d.Connected)
@@ -730,8 +785,16 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
             HandleInCase(d, m);
             HandleLowBattery(d, m);
         }
+        else if (DeviceState.LooksMovedAway(d.LostAt, s.Time, m.InEarCount, d.SmoothedRssi, _s.PopupMinRssi - 10))
+        {
+            d.LostAt = null;
+            Log.Event($"{d.Name} left this PC and are still in your ears nearby: another device (your iPhone) took them.");
+            if (_s.MovedAwayCard && !_busy)
+                ShowPopup(d, PopupMode.Offer, "Moved to your iPhone", 12000, "Bring Back");
+        }
         else
         {
+            if (d.LostAt is DateTime lost && s.Time - lost > TimeSpan.FromSeconds(30)) d.LostAt = null;
             MaybeOffer(d, s, caseJustOpened);
         }
     }
@@ -1029,16 +1092,16 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         catch (Exception ex) { Log.Event("Resume failed: " + ex.Message); }
     }
 
-    /// <summary>Low-battery card's button: connect the other pair, then let go of the low one.</summary>
-    async Task SwitchToBackupAsync(DeviceState low, DeviceState backup)
+    /// <summary>Connect one pair, then let go of the other (menu, flyout, or the low-battery card's button).</summary>
+    async Task SwitchPairsAsync(DeviceState from, DeviceState to, string reason, int snoozeMinutes)
     {
-        _popupBackup = null;
-        Log.Event($"Switching from {low.Name} (low battery) to {backup.Name}.");
-        await ConnectAsync(backup, "low-battery card");
-        if (!backup.Connected || !low.Connected || low.Profile.EndpointName is not string endpoint) return;
+        Log.Event($"Switching from {from.Name} to {to.Name} ({reason}).");
+        await ConnectAsync(to, reason);
+        if (!to.Connected || !from.Connected || from.Profile.EndpointName is not string endpoint) return;
+        from.ExpectDisconnect();
         var (ok, detail) = await Task.Run(() => BluetoothAudio.Send(endpoint, connect: false));
-        Log.Event($"Released {low.Name}: {detail}");
-        low.SnoozeUntil = DateTime.Now + TimeSpan.FromMinutes(30); // don't offer the flat pair straight back
+        Log.Event($"Released {from.Name}: {detail}");
+        from.SnoozeUntil = DateTime.Now + TimeSpan.FromMinutes(snoozeMinutes); // don't offer the old pair straight back
         RefreshEndpoints();
         UpdateUi();
         RefreshFlyout();

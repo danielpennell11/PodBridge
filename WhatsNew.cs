@@ -8,6 +8,13 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.12.0"] = new[]
+        {
+            "Battery on the tray icon, and a battery history graph in Settings › Devices.",
+            "A card with Bring Back when your iPhone takes your AirPods.",
+            "Switch between pairs from the tray menu or flyout.",
+            "You can turn off automatic updates in Settings › About.",
+        },
         ["0.11.4"] = new[]
         {
             "A new app icon.",

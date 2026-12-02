@@ -303,12 +303,20 @@ internal sealed class SettingsForm : Form, IMessageFilter
             new SettingsRow("Frosted glass", "Blur what's behind the popup and the flyout.",
                 Switch(Cfg.FrostedGlass, v => { Cfg.FrostedGlass = v; Glass.Enabled = v; })));
 
+        Caption("TRAY ICON");
+        var trayStyles = new[] { "Off" }.Concat(TrayBattery.Styles).ToArray();
+        var tray = new SegmentedControl(trayStyles, Cfg.TrayBatteryStyle) { Size = new Size(S(300), S(30)) };
+        tray.SelectedChanged += v => { Cfg.TrayBattery = v; Changed(); };
+        Group(new SettingsRow("Battery on the tray icon", "Shows the lower of the two AirPods.", tray));
+
         Caption("POPUPS");
         Group(
             new SettingsRow("Offer to connect", "Show a card when your AirPods are nearby but not connected to this PC.",
                 Switch(Cfg.NearbyPopup, v => Cfg.NearbyPopup = v)),
             new SettingsRow("Battery card when you open the case", "Only while the AirPods are connected to this PC.",
                 Switch(Cfg.BatteryPopupOnCaseOpen, v => Cfg.BatteryPopupOnCaseOpen = v)),
+            new SettingsRow("Tell me when my iPhone takes them", "Shows a card with Bring Back to move them to this PC again.",
+                Switch(Cfg.MovedAwayCard, v => Cfg.MovedAwayCard = v)),
             new SettingsRow("After “Not now”, wait", null,
                 SliderFor(1, 60, Cfg.SnoozeMinutes, v => $"{v} min", v => Cfg.SnoozeMinutes = v)));
     }
@@ -430,6 +438,10 @@ internal sealed class SettingsForm : Form, IMessageFilter
         {
             var dev = d;
             Caption(d.Name.ToUpperInvariant());
+            var chart = new BatteryChart(BatteryHistory.For(d.Profile)) { Location = new Point(S(28), _y), Width = ContentWidth };
+            chart.Height = chart.PreferredHeight;
+            _content.Controls.Add(chart);
+            _y += chart.Height + S(12);
             Group(
                 new SettingsRow("Name", null, NameBox(dev)),
                 new SettingsRow("Model ID", ProximityMessage.KnownName(d.Profile.ModelHex) ?? "Learned from its Bluetooth broadcast",
@@ -553,8 +565,13 @@ internal sealed class SettingsForm : Form, IMessageFilter
             Caption($"WHAT'S NEW IN {WhatsNew.Version}");
             Group(notes.Select(n => new SettingsRow(n, null, null)).ToArray());
         }
+        var updates = _host.Updates;
+        Group(updates.Enabled
+            ? [new SettingsRow("Update automatically", "Checks every 4 hours and installs when no AirPods are connected.",
+                    Switch(Cfg.AutoUpdate, v => Cfg.AutoUpdate = v)),
+               UpdatesRow()]
+            : [UpdatesRow()]);
         Group(
-            UpdatesRow(),
             new SettingsRow("Settings and log", AppSettings.Dir, Button("Open Folder", () => Shell.Open(AppSettings.Dir))),
             new SettingsRow("Quit PodBridge", "Your AirPods stay connected; popups and auto-pause stop.",
                 Button("Quit", () => { Close(); _host.Quit(); })));
@@ -568,6 +585,18 @@ internal sealed class SettingsForm : Form, IMessageFilter
         if (u.Ready != null)
             return new SettingsRow("Updates", $"Version {u.Ready.Version} is downloaded.",
                 Button("Restart to Update", () => u.InstallNow(), PillStyle.Primary));
+        if (u.Available is string available)
+        {
+            PillButton? update = null;
+            update = Button("Update and Restart", async () =>
+            {
+                update!.Enabled = false;
+                string result = await u.UpdateNowAsync();
+                if (IsDisposed) return;
+                if (result.Length > 0) { _host.Notify(result); if (_page == 5) ShowPage(5); }
+            }, PillStyle.Primary);
+            return new SettingsRow("Updates", $"Version {available} is available.", update);
+        }
         PillButton? check = null;
         check = Button("Check Now", async () =>
         {
@@ -577,7 +606,7 @@ internal sealed class SettingsForm : Form, IMessageFilter
             if (_page == 5) ShowPage(5);
             _host.Notify(result);
         });
-        return new SettingsRow("Updates", "Checked every 4 hours. Updates install when no AirPods are connected.", check);
+        return new SettingsRow("Updates", "Look for a newer version now.", check);
     }
 
     protected override void Dispose(bool disposing)

@@ -102,6 +102,10 @@ public class SettingsTests
 
     [Fact]
     public void Defaults_to_off() => Assert.Equal("Off", new AppSettings().WhenPlayingMode);
+
+    [Fact]
+    public void Older_settings_files_keep_updating_automatically() =>
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"Hotkey\": true}")!.AutoUpdate);
 }
 
 /// <summary>"What's new" appears once after an update, never on a fresh install.</summary>

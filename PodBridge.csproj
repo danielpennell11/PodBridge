@@ -10,7 +10,7 @@
     <AssemblyName>PodBridge</AssemblyName>
     <RootNamespace>PodBridge</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.11.4</Version>
+    <Version>0.12.0</Version>
     <ApplicationIcon>PodBridge.ico</ApplicationIcon>
 
     <!-- Uses the shared .NET 10 Desktop Runtime, which Setup installs if it's missing (the framework option of vpk pack),

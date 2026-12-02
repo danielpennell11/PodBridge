@@ -1,0 +1,108 @@
+using Xunit;
+
+namespace PodBridge.Tests;
+
+public class BatteryHistoryTests
+{
+    static readonly DateTime T0 = new(2026, 12, 1, 9, 0, 0);
+
+    static BatterySample At(double minutes, int? l, int? r, int? c = null, bool lc = false, bool rc = false) =>
+        new(T0.AddMinutes(minutes), l, r, c, lc, rc, false);
+
+    [Fact]
+    public void Stores_changes_and_a_heartbeat_but_not_repeats()
+    {
+        var h = new BatteryHistory();
+        Assert.True(h.Add(At(0, 100, 100)));
+        Assert.False(h.Add(At(1, 100, 100)));      // same levels, too soon
+        Assert.True(h.Add(At(2, 90, 100)));        // a level changed
+        Assert.True(h.Add(At(13, 90, 100)));       // same levels, but 10+ minutes on
+        Assert.False(h.Add(At(12, 80, 80)));       // out of order
+        Assert.False(h.Add(At(20, null, null)));   // nothing reported
+        Assert.Equal(3, h.Samples.Count);
+    }
+
+    [Fact]
+    public void Lines_round_trip()
+    {
+        var s = At(5, 70, null, 40, lc: true);
+        var back = BatterySample.Parse(s.ToLine());
+        Assert.NotNull(back);
+        Assert.Equal(s.Time, back!.Time);
+        Assert.True(s.SameLevels(back));
+        Assert.Null(BatterySample.Parse("garbage"));
+    }
+
+    [Fact]
+    public void Drain_rate_ignores_charging_and_gaps()
+    {
+        var samples = new List<BatterySample>();
+        for (int m = 0; m <= 240; m += 10)   // 4 hours: left 100 → 60 (10%/h), right 100 → 40 (15%/h)
+            samples.Add(At(m, 100 - m / 60 * 10, 100 - m / 60 * 15));
+        samples.Add(At(300, 100, 100, lc: true, rc: true));      // after a gap, charging: ignored
+        Assert.Equal(10, BatteryHistory.DrainPerHour(samples, left: true)!.Value, 1);
+        Assert.Equal(15, BatteryHistory.DrainPerHour(samples, left: false)!.Value, 1);
+        var text = BatteryHistory.Summary(samples)!;
+        Assert.Contains("left AirPod lasts about 10 h", text);
+        Assert.Contains("right one drains 50% faster", text);
+    }
+
+    [Fact]
+    public void No_estimate_without_enough_listening() =>
+        Assert.Null(BatteryHistory.Summary(new[] { At(0, 100, 100), At(30, 90, 90) }));
+}
+
+public class MovedAwayTests
+{
+    static readonly DateTime Lost = new(2026, 12, 1, 9, 0, 0);
+
+    [Fact]
+    public void Still_in_ears_nearby_soon_after_dropping_means_moved() =>
+        Assert.True(DeviceState.LooksMovedAway(Lost, Lost.AddSeconds(4), inEar: 2, rssi: -60, minRssi: -80));
+
+    [Theory]
+    [InlineData(4, 0, -60)]     // out of your ears (in the case): you put them away
+    [InlineData(4, 2, -95)]     // weak signal: you walked off with them
+    [InlineData(45, 2, -60)]    // too long after
+    [InlineData(-1, 2, -60)]    // a broadcast from before it dropped
+    public void Otherwise_not(int afterSeconds, int inEar, int rssi) =>
+        Assert.False(DeviceState.LooksMovedAway(Lost, Lost.AddSeconds(afterSeconds), inEar, rssi, minRssi: -80));
+
+    [Fact]
+    public void Not_without_an_unexpected_drop() =>
+        Assert.False(DeviceState.LooksMovedAway(null, Lost, 2, -60, -80));
+}
+
+public class TrayBatteryTests
+{
+    static ProximityMessage Msg(int? l, int? r, bool lc = false, bool rc = false) =>
+        new() { Raw = Array.Empty<byte>(), PlainKey = "", Left = l, Right = r, LeftCharging = lc, RightCharging = rc };
+
+    [Fact]
+    public void Shows_the_lower_bud() => Assert.Equal((60, false), TrayBattery.Level(Msg(80, 60)));
+
+    [Fact]
+    public void Prefers_the_bud_in_use_over_one_charging() => Assert.Equal((80, false), TrayBattery.Level(Msg(80, 30, rc: true)));
+
+    [Fact]
+    public void Charging_when_both_charge() => Assert.Equal((30, true), TrayBattery.Level(Msg(50, 30, true, true)));
+
+    [Fact]
+    public void Nothing_without_levels() => Assert.Null(TrayBattery.Level(Msg(null, null)));
+}
+
+public class NewSettingsTests
+{
+    [Fact]
+    public void Older_settings_files_get_the_new_defaults()
+    {
+        var s = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"Hotkey\": true}")!;
+        Assert.True(s.MovedAwayCard);
+        Assert.Equal("Bar", s.TrayBatteryStyle);
+        Assert.Null(s.NotifiedUpdate);
+    }
+
+    [Fact]
+    public void Unknown_tray_style_means_off() =>
+        Assert.Equal("Off", new AppSettings { TrayBattery = "Sparkles" }.TrayBatteryStyle);
+}

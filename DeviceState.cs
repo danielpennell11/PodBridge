@@ -25,6 +25,21 @@ internal sealed class DeviceState
     public bool LowAlerted;
     public bool MicChecked;
 
+    /// <summary>PodBridge itself is disconnecting this pair, so losing it isn't news.</summary>
+    public DateTime ExpectDisconnectUntil = DateTime.MinValue;
+    /// <summary>When the pair dropped off this PC without PodBridge asking (another device may have taken it).</summary>
+    public DateTime? LostAt;
+
+    public void ExpectDisconnect() => ExpectDisconnectUntil = DateTime.Now + TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// A pair that left this PC on its own and is still broadcasting nearby from someone's ears a moment
+    /// later was taken by another device, almost always the iPhone it's paired with.
+    /// </summary>
+    public static bool LooksMovedAway(DateTime? lostAt, DateTime seen, int inEar, int? rssi, int minRssi) =>
+        lostAt is DateTime lost && seen > lost && seen - lost < TimeSpan.FromSeconds(30)
+        && inEar > 0 && (rssi ?? -999) >= minRssi;
+
     readonly List<(DateTime time, short rssi)> _rssi = new();
 
     public void AddRssi(DateTime time, short rssi)

@@ -312,6 +312,11 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         }).ToList();
         string tip = lines.Count > 0 ? string.Join("\n", lines) : "PodBridge: no AirPods set up";
         _tray.Text = tip.Length > 127 ? tip[..127] : tip;
+
+        // Keep the tray menu current. Windows positions it using its size *before* the Opening event,
+        // so a menu last built with a long label ("not paired with this PC" at startup) used to open
+        // far to the left of the cursor the first time.
+        if (!_menu.Visible) BuildMenu();
     }
 
     Icon? _batteryIcon, _staleBatteryIcon;

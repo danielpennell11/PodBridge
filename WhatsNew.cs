@@ -8,9 +8,9 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
-        ["0.11.2"] = new[]
+        ["0.11.3"] = new[]
         {
-            "A new app icon.",
+            "The app icon is back to its previous design.",
         },
         ["0.11.1"] = new[]
         {

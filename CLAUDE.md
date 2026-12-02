@@ -12,7 +12,7 @@ Windows tray app (.NET 10 WinForms, C#; needs the .NET 10 SDK to build) that mak
 
 ## Look and feel
 - Settings follow the same design language as the sibling app Switchboard (F:\Apps\Switchboard): sidebar header with the app icon, coloured rounded-square page icons (`Glyphs.cs`, same SVG paths and colours), About page with Updates / Settings and log / Quit rows.
-- The app icon (`PodBridge.ico`, `Assets/app.png`, embedded as `PodBridge.app.png`) is drawn by `tools/IconGen` in Apple's icon style: continuous-corner squircle, blue gradient with a glow, glassy rim, an illustrated pair of AirPods Pro with soft shadow; sizes up to 32 px use plain white silhouettes, spread wider. To change it, edit `tools/IconGen/Program.cs` and run `dotnet run --project tools/IconGen -- F:\Apps\PodBridge`.
+- The app icon (`PodBridge.ico`, `Assets/app.png`, embedded as `PodBridge.app.png`) is drawn by `tools/IconGen`. To change it, edit `tools/IconGen/Program.cs` and run `dotnet run --project tools/IconGen -- F:\Apps\PodBridge`. (A redesign is in progress; the 0.11.2 attempt was rolled back.)
 
 ## Built-in AirPods images
 - `Assets/Devices/<model>/{buds,case,case-closed,tray}.png` are embedded and used for any pair of that model unless the user chose their own image (`ImageStore.AddBuiltIn`; Settings shows Reset to go back).

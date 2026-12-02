@@ -290,7 +290,7 @@ internal sealed class SettingsForm : Form, IMessageFilter
         var codes = new[] { "System", "Light", "Dark" };
         var look = new SegmentedControl(modes, modes[Math.Max(0, Array.IndexOf(codes, Cfg.Appearance ?? "System"))])
         {
-            Size = new Size(S(290), S(30)),
+            Size = new Size(S(345), S(30)),   // room for "Match Windows" in its third
         };
         look.SelectedChanged += v =>
         {

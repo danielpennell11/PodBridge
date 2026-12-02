@@ -304,10 +304,8 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.FrostedGlass, v => { Cfg.FrostedGlass = v; Glass.Enabled = v; })));
 
         Caption("TRAY ICON");
-        var trayStyles = new[] { "Off" }.Concat(TrayBattery.Styles).ToArray();
-        var tray = new SegmentedControl(trayStyles, Cfg.TrayBatteryStyle) { Size = new Size(S(300), S(30)) };
-        tray.SelectedChanged += v => { Cfg.TrayBattery = v; Changed(); };
-        Group(new SettingsRow("Battery on the tray icon", "Shows the lower of the two AirPods.", tray));
+        Group(new SettingsRow("Battery ring on the tray icon", "While connected, a ring around the icon shows the lower AirPod's battery.",
+            Switch(Cfg.TrayBattery, v => Cfg.TrayBattery = v)));
 
         Caption("POPUPS");
         Group(

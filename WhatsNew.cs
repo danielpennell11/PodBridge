@@ -10,7 +10,7 @@ internal static class WhatsNew
     {
         ["0.12.0"] = new[]
         {
-            "Battery on the tray icon, and a battery history graph in Settings › Devices.",
+            "A battery ring on the tray icon, and a battery history graph in Settings › Devices.",
             "A card with Bring Back when your iPhone takes your AirPods.",
             "Switch between pairs from the tray menu or flyout.",
             "You can turn off automatic updates in Settings › About.",

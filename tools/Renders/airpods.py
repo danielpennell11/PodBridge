@@ -160,6 +160,8 @@ STYLES = {
     "duotone": dict(fill=(0.93, 0.96, 1.0), shade=(0.66, 0.80, 0.99), deep=(0.45, 0.65, 0.97), line=(0.02, 0.36, 0.86),
                     dark=(0.05, 0.30, 0.75), metal=(0.75, 0.86, 1.0), led=(0.25, 0.85, 0.40), width=2.2, shadow=0.0),
     # outline drawing: white with fine dark lines and almost no shading
+    "glyph": dict(fill=(1.0, 1.0, 1.0), shade=(1.0, 1.0, 1.0), deep=(1.0, 1.0, 1.0), line=(0.05, 0.42, 0.95),
+                  dark=(0.05, 0.42, 0.95), metal=(1.0, 1.0, 1.0), led=(1.0, 1.0, 1.0), width=4.0, shadow=0.0),
     "line": dict(fill=(1.0, 1.0, 1.0), shade=(0.93, 0.94, 0.96), deep=(0.93, 0.94, 0.96), line=(0.10, 0.11, 0.14),
                  dark=(0.40, 0.42, 0.48), metal=(0.93, 0.94, 0.96), led=(0.25, 0.85, 0.40), width=1.6, shadow=0.0),
 }
@@ -870,7 +872,96 @@ def shot_icon(p, mats, scene):
     q = dict(p)
     q["pose"] = dict(yaw=34, tilt=12, gap=0.60)
     parts = shot_buds(q, mats, scene)
-    frame(scene, parts, 1.03)
+    frame(scene, parts, ICON_MARGIN)
+
+
+def shot_case_out(p, mats, scene):
+    """Open case: left bud in its pocket, right bud lifted up and out, like Apple's product shots."""
+    w, h = p["case_w"], p["case_h"]
+    split = h * p.get("split", 0.71)
+    cb = dict(x=1.4, z=0.55, yaw=22, tilt=10, scale=1.2) | p.get("case_bud", {})
+    buds, allparts, roots = [], [], []
+    for i, (x, mirror) in enumerate(((-cb["x"], False), (cb["x"], True))):
+        root, parts = build_bud(f"OutBud{i}", p, mats, mirror=mirror)
+        k = cb["scale"]
+        root.matrix_world = (Matrix.Translation((x, -0.05, split + cb["z"]))
+                             @ Matrix.Rotation(math.radians(-cb["yaw"] if mirror else cb["yaw"]), 4, "Z")
+                             @ Matrix.Rotation(math.radians(cb["tilt"] if mirror else -cb["tilt"]), 4, "Y")
+                             @ Matrix.Diagonal((k, k, k, 1)))
+        bpy.context.view_layer.update()
+        buds.append(dict(body=parts[0]))
+        allparts += parts
+        roots.append(root)
+    allparts += build_case(p, mats, open_angle=102, buds=buds)
+    # lift the right bud up out of its pocket, turned a little toward the camera
+    r = roots[1]
+    r.matrix_world = Matrix.Translation((0.05, -0.75, 1.35)) @ r.matrix_world @ Matrix.Rotation(math.radians(-14), 4, "Z")
+    bpy.context.view_layer.update()
+    camera(scene, (0, 0, h / 2 + 0.6), 40, 22, ortho=9)
+    bpy.context.view_layer.update()
+    frame(scene, allparts, ICON_MARGIN)
+    return allparts
+
+
+ICON_MARGIN = 1.04
+
+
+def glassify(scene, top=(0.42, 0.78, 1.0), bottom=(0.05, 0.30, 0.92)):
+    """Liquid Glass look: frosted glass AirPods in front of a bright gradient backdrop that fills the frame."""
+    glass = bpy.data.materials.new("Glass")
+    glass.use_nodes = True
+    b = glass.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.97, 0.98, 1.0, 1)
+    b.inputs["Transmission Weight"].default_value = 0.75     # frosted, milky glass rather than clear
+    b.inputs["Roughness"].default_value = 0.32
+    b.inputs["Subsurface Weight"].default_value = 0.25
+    b.inputs["IOR"].default_value = 1.45
+    b.inputs["Coat Weight"].default_value = 1.0
+    b.inputs["Coat Roughness"].default_value = 0.02
+    frost = bpy.data.materials.new("Frost")
+    frost.use_nodes = True
+    f = frost.node_tree.nodes["Principled BSDF"]
+    f.inputs["Base Color"].default_value = (0.92, 0.95, 1.0, 1)
+    f.inputs["Transmission Weight"].default_value = 0.85
+    f.inputs["Roughness"].default_value = 0.45
+    for o in scene.objects:
+        if o.type != "MESH" or o.name.startswith(("Strip", "Overhead", "Front", "Floor")):
+            continue
+        names = [m.name for m in o.data.materials]
+        for i, n in enumerate(names):
+            if n.startswith(("Plastic", "Silicone")):
+                o.data.materials[i] = glass if n.startswith("Plastic") else frost
+    # backdrop: a big plane behind everything, facing the camera, with a vertical gradient
+    cam = scene.camera
+    fwd = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+    me = bpy.data.meshes.new("Backdrop")
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1.0)
+    bm.to_mesh(me)
+    bm.free()
+    bd = link(bpy.data.objects.new("Backdrop", me))
+    bd.matrix_world = Matrix.Translation(cam.location + fwd * 60) @ cam.matrix_world.to_quaternion().to_matrix().to_4x4() @ Matrix.Diagonal((cam.data.ortho_scale, cam.data.ortho_scale, 1, 1))
+    m = bpy.data.materials.new("BackdropMat")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.remove(nt.nodes["Principled BSDF"])
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (*bottom, 1)
+    ramp.color_ramp.elements[1].color = (*top, 1)
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Strength"].default_value = 1.0
+    nt.links.new(tc.outputs["UV"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Y"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], nt.nodes["Material Output"].inputs["Surface"])
+    bd.data.materials.append(m)
+    scene.render.film_transparent = False
+    scene.view_settings.view_transform = "Standard"     # keep the backdrop colours saturated
+    scene.view_settings.exposure = 0.0
+    scene.cycles.transmission_bounces = 16
+    scene.cycles.max_bounces = 24
 
 
 def shot_closed(p, mats, scene):
@@ -926,7 +1017,11 @@ def main():
     ap.add_argument("--shots", default="buds,case,closed,tray")
     ap.add_argument("--samples", type=int, default=256)
     ap.add_argument("--style", default="photo", help="photo, " + ", ".join(STYLES))
+    ap.add_argument("--glass", action="store_true", help="frosted-glass AirPods on a gradient backdrop (with --style photo)")
+    ap.add_argument("--icon-margin", type=float, default=1.04, help="room around the subject in icon shots")
     args = ap.parse_args(argv)
+    global ICON_MARGIN
+    ICON_MARGIN = args.icon_margin
     st = STYLES.get(args.style)
 
     def setup(scene, res):
@@ -953,6 +1048,10 @@ def main():
                 setup(scene, (1024, 1024))
                 shot_icon(p, mats, scene)
                 name = "icon-buds.png"
+            elif shot == "icon-case":
+                setup(scene, (1024, 1024))
+                shot_case_out(p, mats, scene)
+                name = "icon-case.png"
             elif shot == "buds":
                 setup(scene, (800, 660))
                 shot_buds(p, mats, scene)
@@ -973,6 +1072,8 @@ def main():
                 shadow = True
             if st:
                 shadow = shadow and st["shadow"] > 0
+            if args.glass:
+                glassify(scene)
             if p.get("buds_2d") and shot in ("buds", "tray"):
                 continue                       # drawn by tools/ClassicArt
             out = os.path.abspath(os.path.join(args.out, model, name))

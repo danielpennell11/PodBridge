@@ -8,6 +8,11 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.12.2"] = new[]
+        {
+            "Choose how the tray icon shows battery: Ring, Bar, Number or Low (Settings › General).",
+            "The tray menu opens at the cursor the first time, too.",
+        },
         // 0.12.1 repeats 0.12.0's notes so anyone updating straight from 0.11 still sees them.
         ["0.12.1"] = new[]
         {

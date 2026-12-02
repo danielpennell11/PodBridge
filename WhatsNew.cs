@@ -8,6 +8,10 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.11.2"] = new[]
+        {
+            "A new app icon.",
+        },
         ["0.11.1"] = new[]
         {
             "New: pause only when both AirPods are out (Settings › Automatic › Pause when).",

@@ -862,6 +862,15 @@ def shot_buds(p, mats, scene, tray=False):
     camera(scene, (0, 0, -0.6), 40, 24 if not tray else 14, ortho=6)
     bpy.context.view_layer.update()
     frame(scene, allparts, 1.06 if tray else 1.12)
+    return allparts
+
+
+def shot_icon(p, mats, scene):
+    """Hero pair for the app icon (tools/IconGen): close together, leaning in, seen a little from above."""
+    q = dict(p)
+    q["pose"] = dict(yaw=34, tilt=12, gap=0.60)
+    parts = shot_buds(q, mats, scene)
+    frame(scene, parts, 1.03)
 
 
 def shot_closed(p, mats, scene):
@@ -940,6 +949,10 @@ def main():
                 view = {"buds": (0, 4), "tray": (0, 4), "case": (32, 12), "closed": (-32, 12)}[shot]
                 shot_max(scene, mats, view[0], view[1], 1.08)
                 name = {"buds": "buds.png", "tray": "tray.png", "case": "case.png", "closed": "case-closed.png"}[shot]
+            elif shot == "icon":
+                setup(scene, (1024, 1024))
+                shot_icon(p, mats, scene)
+                name = "icon-buds.png"
             elif shot == "buds":
                 setup(scene, (800, 660))
                 shot_buds(p, mats, scene)

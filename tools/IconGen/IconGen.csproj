@@ -1,4 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- Draws Assets/app.png and PodBridge.ico. See CLAUDE.md for how to run it. -->
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-</Project>

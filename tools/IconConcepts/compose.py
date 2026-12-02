@@ -6,6 +6,10 @@ Puts the icon-concept renders from tools/Renders/airpods.py onto Apple-style ico
 <renders dir> holds c_photo/, c_glass/ and c_glyph/ (each with 2420/icon-buds.png and 2420/icon-case.png),
 rendered with --shots icon,icon-case: plain (photo), --glass --icon-margin 1.42, and --style glyph.
 Writes one 1024 px PNG per concept plus concepts.png, a sheet with large and small previews.
+
+    python tools/IconConcepts/compose.py <renders dir> - --final <repo root>
+
+writes the chosen design (AirPods symbol, AirPods only) as Assets/app.png and PodBridge.ico.
 """
 import os
 import sys
@@ -111,8 +115,37 @@ def symbol(render_path, mask, box=700):
     return compose(tile, mask, [object_shadow(obj, blur=18, dy=14, opacity=0.25, color=(0, 30, 90)), obj])
 
 
+def write_app_icon(icon, repo):
+    """The chosen design becomes the app icon: Assets/app.png (512) and PodBridge.ico (16-256, PNG entries)."""
+    import io
+    import struct
+    icon.resize((512, 512), Image.LANCZOS).save(os.path.join(repo, "Assets", "app.png"))
+    entries = []
+    for s in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        im = icon.resize((s, s), Image.LANCZOS)
+        if s <= 48:   # small sizes lose crispness when shrunk; sharpen a touch
+            im = im.filter(ImageFilter.UnsharpMask(radius=0.6, percent=60, threshold=1))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        entries.append((s, buf.getvalue()))
+    with open(os.path.join(repo, "PodBridge.ico"), "wb") as f:
+        f.write(struct.pack("<HHH", 0, 1, len(entries)))
+        offset = 6 + 16 * len(entries)
+        for s, data in entries:
+            b = 0 if s >= 256 else s
+            f.write(struct.pack("<BBBBHHII", b, b, 0, 0, 1, 32, len(data), offset))
+            offset += len(data)
+        for _, data in entries:
+            f.write(data)
+    print("app icon written to", repo)
+
+
 def main():
     renders, out = sys.argv[1], sys.argv[2]
+    if len(sys.argv) > 4 and sys.argv[3] == "--final":
+        # the user's pick: AirPods symbol style, AirPods on their own
+        write_app_icon(symbol(os.path.join(renders, "c_glyph", "2420", "icon-buds.png"), squircle_mask()), sys.argv[4])
+        return
     os.makedirs(out, exist_ok=True)
     mask = squircle_mask()
     concepts = []

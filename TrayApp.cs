@@ -325,16 +325,17 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     /// <summary>The connected pair's tray icon with its battery level drawn on, or null to show the plain icon.</summary>
     Icon? BatteryIcon(DeviceState d)
     {
+        string style = _s.TrayBatteryLook;
         if (!_s.TrayBattery || TrayBattery.Level(d.SeenWithin(TimeSpan.FromMinutes(5)) ? d.Last : null) is not var (pct, charging))
             return null;
         var imgs = ImageStore.For(d.Profile);
         int size = Math.Max(16, SystemInformation.SmallIconSize.Width);
-        string key = $"{pct}|{charging}|{_s.LowBatteryPercent}|{size}|{Theme.TaskbarDark}|{imgs.GetHashCode()}|{imgs.TrayPreview?.GetHashCode()}";
+        string key = $"{style}|{pct}|{charging}|{_s.LowBatteryPercent}|{size}|{Theme.TaskbarDark}|{imgs.GetHashCode()}|{imgs.TrayPreview?.GetHashCode()}";
         if (key == _batteryKey && _batteryIcon != null) return _batteryIcon;
         try
         {
             using var glyph = imgs.TrayPreview == null ? TrayIcons.Glyph(true, 64) : null;
-            using var bmp = TrayBattery.Render(imgs.TrayPreview ?? glyph!, size, pct, charging, _s.LowBatteryPercent);
+            using var bmp = TrayBattery.Render(imgs.TrayPreview ?? glyph!, size, style, pct, charging, _s.LowBatteryPercent);
             _staleBatteryIcon ??= _batteryIcon;
             _batteryIcon = TrayIcons.OwnedIcon(bmp);
             _batteryKey = key;

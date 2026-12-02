@@ -304,8 +304,16 @@ internal sealed class SettingsForm : Form, IMessageFilter
                 Switch(Cfg.FrostedGlass, v => { Cfg.FrostedGlass = v; Glass.Enabled = v; })));
 
         Caption("TRAY ICON");
-        Group(new SettingsRow("Battery ring on the tray icon", "While connected, a ring around the icon shows the lower AirPod's battery.",
-            Switch(Cfg.TrayBattery, v => Cfg.TrayBattery = v)));
+        var trayLooks = new[] { "Off" }.Concat(TrayBattery.Styles).ToArray();
+        var trayLook = new SegmentedControl(trayLooks, Cfg.TrayBattery ? Cfg.TrayBatteryLook : "Off") { Size = new Size(S(300), S(30)) };
+        trayLook.SelectedChanged += v =>
+        {
+            Cfg.TrayBattery = v != "Off";
+            if (v != "Off") Cfg.TrayBatteryStyle = v;
+            Changed();
+        };
+        Group(new SettingsRow("Battery on the tray icon", "While connected.", trayLook));
+        Note("Ring fills around the icon, Bar sits under it, Number shows just the percentage, and Low only adds a dot when the battery runs low or is charging.", 40);
 
         Caption("POPUPS");
         Group(

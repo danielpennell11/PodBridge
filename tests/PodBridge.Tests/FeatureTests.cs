@@ -99,6 +99,16 @@ public class NewSettingsTests
         var s = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"Hotkey\": true}")!;
         Assert.True(s.MovedAwayCard);
         Assert.True(s.TrayBattery);
+        Assert.Equal("Ring", s.TrayBatteryLook);
         Assert.Null(s.NotifiedUpdate);
+    }
+
+    [Fact]
+    public void Keeps_0_12_settings_and_ignores_unknown_styles()
+    {
+        var off = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"TrayBattery\": false}")!;
+        Assert.False(off.TrayBattery);
+        Assert.Equal("Ring", new AppSettings { TrayBatteryStyle = "Sparkles" }.TrayBatteryLook);
+        Assert.Equal("Number", new AppSettings { TrayBatteryStyle = "Number" }.TrayBatteryLook);
     }
 }

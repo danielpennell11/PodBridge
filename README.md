@@ -43,7 +43,7 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 | **Mic check** | Each time a pair connects, the scan log says whether its microphone (hands-free mode) is off, which keeps music at full quality. |
 | **Moved to iPhone** | If your iPhone takes the AirPods while they're still in your ears, a card says so with **Bring Back** to move them to the PC again. Turn off in Settings › General. |
 | **Switch pairs** | With one pair connected, pick another in the tray menu or flyout (**Switch**) and PodBridge connects it, then lets go of the first. |
-| **Battery ring on the tray icon** | While connected, a ring around the tray icon shows the lower bud's battery: green when charging, red when low. Turn off in Settings › General. |
+| **Battery on the tray icon** | While connected, the tray icon shows the lower bud's battery: green when charging, red when low. Settings › General picks the look (Ring, Bar, Number, or Low, a dot only when it's low or charging) or turns it off. |
 | **Battery history** | Settings › Devices graphs left, right and case battery over the last 24 hours or 7 days, and estimates how long each AirPod lasts per charge. Readings are kept for two weeks. |
 | **Light and dark** | Follows your Windows theme, or pick Light or Dark in Settings › General. Optional frosted glass. |
 

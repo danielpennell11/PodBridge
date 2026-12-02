@@ -65,8 +65,11 @@ internal sealed class AppSettings
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Show a card with Bring Back when another device (your iPhone) takes the AirPods from this PC.</summary>
     public bool MovedAwayCard { get; set; } = true;
-    /// <summary>While connected, ring the tray icon with the battery level.</summary>
+    /// <summary>While connected, draw the battery level on the tray icon.</summary>
     public bool TrayBattery { get; set; } = true;
+    /// <summary>How: one of <see cref="PodBridge.TrayBattery.Styles"/> (Ring unless you pick another).</summary>
+    public string? TrayBatteryStyle { get; set; }
+    public string TrayBatteryLook => PodBridge.TrayBattery.Styles.Contains(TrayBatteryStyle) ? TrayBatteryStyle! : PodBridge.TrayBattery.DefaultStyle;
     /// <summary>The newest version we've told you about while automatic updates are off (so it's said once).</summary>
     public string? NotifiedUpdate { get; set; }
     /// <summary>The version that last ran, so "What's new" shows once after an update.</summary>

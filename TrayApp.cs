@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.2";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.3";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -1009,6 +1009,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
                 return;
             }
             if (_popup.IsShowing) return;
+            if (!await PlayingHereAsync(appId) || _popup.IsShowing || _devices.Any(x => x.Connected)) return;
             _lastAutoConnect = DateTime.Now;
             Log.Event($"{appId} started playing; offering to connect {near.Name}.");
             ShowPopup(near, PopupMode.Offer, "Playing on this PC", 20000, "Connect");
@@ -1026,6 +1027,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
             Log.Event($"{appId} started playing; no AirPods in your ears nearby, so nothing to do.");
             return;
         }
+        if (!await PlayingHereAsync(appId) || _busy || _devices.Any(x => x.Connected)) return;
 
         _lastAutoConnect = DateTime.Now;
         Log.Event($"{appId} started playing while {d.Name} are in your ears; switching them to this PC.");
@@ -1038,6 +1040,18 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
             await _media.PlayAppAsync(appId);
             _playingBefore?.Add(appId);
         }
+    }
+
+    /// <summary>
+    /// Is the sound really coming out of this PC? Spotify reports "Playing" while it's only a
+    /// remote for Spotify Connect (music on your phone), so wait briefly for the app's own audio.
+    /// </summary>
+    async Task<bool> PlayingHereAsync(string appId)
+    {
+        var heard = await AppAudio.ListenAsync(appId, TimeSpan.FromSeconds(2.5));
+        if (heard != AppAudio.Result.Silent) return true;
+        Log.Event($"{appId} says it's playing, but no sound is coming from it on this PC (probably controlling another device); ignoring.");
+        return false;
     }
 
     void HandleEarDetection(DeviceState d, ProximityMessage m)

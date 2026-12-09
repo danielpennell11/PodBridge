@@ -112,3 +112,20 @@ public class NewSettingsTests
         Assert.Equal("Number", new AppSettings { TrayBatteryStyle = "Number" }.TrayBatteryLook);
     }
 }
+
+public class AppAudioTests
+{
+    [Theory]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "spotify")]
+    [InlineData("Spotify.exe", "spotify")]
+    [InlineData("Chrome", "chrome")]
+    [InlineData("Claude_pzs8sxrjxfjjc!Claude", "claude")]
+    [InlineData(@"C:\Program Files\VideoLAN\VLC\vlc.exe", "vlc")]
+    public void Maps_media_app_ids_to_process_names(string appId, string key) =>
+        Assert.Equal(key, PodBridge.AppAudio.KeyFor(appId));
+
+    [Fact]
+    public async Task Unknown_when_the_app_is_not_running() =>
+        Assert.Equal(PodBridge.AppAudio.Result.Unknown,
+            await PodBridge.AppAudio.ListenAsync("NoSuchApp_zz!NoSuchPlayer", TimeSpan.Zero));
+}

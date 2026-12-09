@@ -8,6 +8,10 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.12.3"] = new[]
+        {
+            "Spotify on this PC no longer pulls your AirPods over when it's only controlling music on your phone.",
+        },
         ["0.12.2"] = new[]
         {
             "Choose how the tray icon shows battery: Ring, Bar, Number or Low (Settings › General).",

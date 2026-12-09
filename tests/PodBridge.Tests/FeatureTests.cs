@@ -129,3 +129,17 @@ public class AppAudioTests
         Assert.Equal(PodBridge.AppAudio.Result.Unknown,
             await PodBridge.AppAudio.ListenAsync("NoSuchApp_zz!NoSuchPlayer", TimeSpan.Zero));
 }
+
+public class AppAudioInteropTests
+{
+    // Regression: AppAudio once declared its own [ComImport] MMDeviceEnumerator class. Whichever of
+    // the two was used second threw InvalidCastException, so the sound check always said "can't tell"
+    // (BluetoothAudio runs first in the app) and Spotify Connect still pulled AirPods over.
+    [Fact]
+    public void Sound_meters_and_bluetooth_audio_work_together()
+    {
+        Assert.NotNull(PodBridge.AppAudio.Streams(null));
+        PodBridge.BluetoothAudio.List(null);
+        Assert.NotNull(PodBridge.AppAudio.Streams(null));
+    }
+}

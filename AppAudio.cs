@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using static PodBridge.BluetoothAudio;
 
 namespace PodBridge;
 
@@ -33,21 +34,24 @@ internal static class AppAudio
     /// streams has sound; Silent if it's running but stays quiet; Unknown when no running process
     /// matches the app ID (then we can't tell, and callers should behave as before).
     /// </summary>
-    public static async Task<Result> ListenAsync(string appId, TimeSpan within)
+    public static async Task<Result> ListenAsync(string appId, TimeSpan within) => (await ListenWhyAsync(appId, within)).Result;
+
+    /// <summary>Same as <see cref="ListenAsync"/>, plus a few words on how it decided, for the log.</summary>
+    public static async Task<(Result Result, string Why)> ListenWhyAsync(string appId, TimeSpan within)
     {
         string key = KeyFor(appId);
         HashSet<int> pids;
         try { pids = Process.GetProcessesByName(key).Select(p => { using (p) return p.Id; }).ToHashSet(); }
-        catch { return Result.Unknown; }
-        if (key.Length == 0 || pids.Count == 0) return Result.Unknown;
+        catch (Exception ex) { return (Result.Unknown, "couldn't list processes: " + ex.Message); }
+        if (key.Length == 0 || pids.Count == 0) return (Result.Unknown, $"no running process named \"{key}\"");
 
         var until = DateTime.UtcNow + within;
         while (true)
         {
             float? peak = PeakOf(pids);
-            if (peak == null) return Result.Unknown;
-            if (peak > 0.0005f) return Result.Audible;
-            if (DateTime.UtcNow >= until) return Result.Silent;
+            if (peak == null) return (Result.Unknown, "couldn't read the sound meters: " + LastError);
+            if (peak > 0.0005f) return (Result.Audible, $"sound from {key} (peak {peak:0.000})");
+            if (DateTime.UtcNow >= until) return (Result.Silent, $"no sound from {key} for {within.TotalSeconds:0.#} s");
             await Task.Delay(100);
         }
     }
@@ -55,16 +59,27 @@ internal static class AppAudio
     /// <summary>Loudest current peak across the given processes' output streams, or null if the meters can't be read.</summary>
     static float? PeakOf(HashSet<int> pids)
     {
+        var all = Streams(pids);
+        return all == null ? null : all.Count == 0 ? 0 : all.Max(x => x.Peak);
+    }
+
+    /// <summary>One output stream: which sound device (its ID), which process, state (0 inactive, 1 active, 2 expired) and current peak.</summary>
+    public record Stream(string Device, int Pid, int State, float Peak);
+
+    /// <summary>All output streams of the given processes (every process if null), or null if the meters can't be read.</summary>
+    public static List<Stream>? Streams(HashSet<int>? pids)
+    {
         try
         {
-            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            var list = new List<Stream>();
+            var en = BluetoothAudio.CreateEnumerator();
             if (en.EnumAudioEndpoints(0 /* render */, 0x1 /* active */, out var devices) != 0) return null;
             devices.GetCount(out uint n);
-            float loudest = 0;
             var iid = typeof(IAudioSessionManager2).GUID;
             for (uint i = 0; i < n; i++)
             {
                 if (devices.Item(i, out var dev) != 0) continue;
+                dev.GetId(out string id);
                 if (dev.Activate(ref iid, 0x17, IntPtr.Zero, out object o) != 0) continue;
                 var mgr = (IAudioSessionManager2)o;
                 if (mgr.GetSessionEnumerator(out var sessions) != 0) continue;
@@ -73,42 +88,35 @@ internal static class AppAudio
                 {
                     if (sessions.GetSession(j, out object s) != 0) continue;
                     if (s is not IAudioSessionControl2 c || c.GetProcessId(out uint pid) < 0) continue;
-                    if (!pids.Contains((int)pid)) continue;
-                    if (s is IAudioMeterInformation meter && meter.GetPeakValue(out float peak) == 0)
-                        loudest = Math.Max(loudest, peak);
+                    if (pids != null && !pids.Contains((int)pid)) continue;
+                    c.GetState(out int state);
+                    float peak = 0;
+                    if (s is IAudioMeterInformation meter && meter.GetPeakValue(out float p) == 0) peak = p;
+                    list.Add(new Stream(id ?? "", (int)pid, state, peak));
                 }
             }
-            return loudest;
+            return list;
         }
-        catch
+        catch (Exception ex)
         {
+            LastError = ex.GetType().Name + ": " + ex.Message;
             return null;
         }
     }
 
+    static string LastError = "";
+
+    /// <summary>PIDs of the running processes for a media app ID (empty if none).</summary>
+    public static HashSet<int> PidsFor(string appId)
+    {
+        try { return Process.GetProcessesByName(KeyFor(appId)).Select(p => { using (p) return p.Id; }).ToHashSet(); }
+        catch { return new(); }
+    }
+
     // ---- COM interop ----------------------------------------------------------------------
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    class MMDeviceEnumeratorComObject { }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator
-    {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint stateMask, out IMMDeviceCollection devices);
-    }
-
-    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceCollection
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int Item(uint index, out IMMDevice device);
-    }
-
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice
-    {
-        [PreserveSig] int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-    }
+    // The sound-device enumerator and IMMDevice come from BluetoothAudio: declaring the same COM
+    // class twice makes the second one fail (see BluetoothAudio.CreateEnumerator).
 
     [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionManager2

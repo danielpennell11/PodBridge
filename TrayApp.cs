@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.3";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.4";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -1048,8 +1048,12 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     /// </summary>
     async Task<bool> PlayingHereAsync(string appId)
     {
-        var heard = await AppAudio.ListenAsync(appId, TimeSpan.FromSeconds(2.5));
-        if (heard != AppAudio.Result.Silent) return true;
+        var (heard, why) = await AppAudio.ListenWhyAsync(appId, TimeSpan.FromSeconds(2.5));
+        if (heard != AppAudio.Result.Silent)
+        {
+            Log.Event($"{appId} sound check: {heard} ({why}).");
+            return true;
+        }
         Log.Event($"{appId} says it's playing, but no sound is coming from it on this PC (probably controlling another device); ignoring.");
         return false;
     }

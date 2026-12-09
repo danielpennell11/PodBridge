@@ -185,7 +185,9 @@ internal static class BluetoothAudio
         finally { PropVariantClear(ref pv); }
     }
 
-    static IMMDeviceEnumerator CreateEnumerator() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+    // The one place this class is created: a second [ComImport] class with the same CLSID elsewhere
+    // makes whichever is used second fail with InvalidCastException. AppAudio uses this too.
+    internal static IMMDeviceEnumerator CreateEnumerator() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
 
     // ---- Default output device ---------------------------------------------------------------
 
@@ -256,10 +258,10 @@ internal static class BluetoothAudio
     static extern int PropVariantClear(ref PROPVARIANT pvar);
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+    internal struct PROPERTYKEY { public Guid fmtid; public uint pid; }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PROPVARIANT
+    internal struct PROPVARIANT
     {
         public ushort vt;
         public ushort r1, r2, r3;
@@ -274,7 +276,7 @@ internal static class BluetoothAudio
     class MMDeviceEnumeratorComObject { }
 
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator
+    internal interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint stateMask, out IMMDeviceCollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
@@ -284,14 +286,14 @@ internal static class BluetoothAudio
     }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceCollection
+    internal interface IMMDeviceCollection
     {
         [PreserveSig] int GetCount(out uint count);
         [PreserveSig] int Item(uint index, out IMMDevice device);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice
+    internal interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
         [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
@@ -300,7 +302,7 @@ internal static class BluetoothAudio
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IPropertyStore
+    internal interface IPropertyStore
     {
         [PreserveSig] int GetCount(out uint count);
         [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);

@@ -32,7 +32,7 @@ Have more than one pair? Connect each one once. PodBridge can tell different *mo
 
 | Feature | Notes |
 |---|---|
-| **"AirPods nearby — Connect?" card** | Works per pair. If one pair is connected and you open another pair's case, PodBridge offers the other pair. Signal strength is smoothed over a few seconds, so one strong packet can't trigger it. |
+| **"AirPods nearby — Connect?" card** | Works per pair. If one pair is connected and you open another pair's case, PodBridge offers the other pair. Signal strength is smoothed over a few seconds, so one strong packet can't trigger it. Cards that ask you something only appear while you're at the PC (unlocked, and you've used it in the last couple of minutes or something is playing), so they don't pop up all night if you sleep with your AirPods in. |
 | **Release to iPhone when back in the case** | Once both buds have been in the case for 10 s, PodBridge disconnects them from the PC so your iPhone can take them. It only does this when the buds report they're charging in the case, so if your model reports things differently it simply won't fire. Turn it off in Settings › Automatic. |
 | **Sound follows your AirPods** | When a pair connects, Windows' sound output switches to it, and back to your previous speakers when it disconnects. Turn off in Settings › Automatic. |
 | **Pause on removal** | Take a bud out and whatever's playing pauses; it resumes when they're back in. Settings › Automatic › **Pause when** can wait until both are out instead. |

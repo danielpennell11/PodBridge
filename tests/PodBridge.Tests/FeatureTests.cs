@@ -143,3 +143,14 @@ public class AppAudioInteropTests
         Assert.NotNull(PodBridge.AppAudio.Streams(null));
     }
 }
+
+public class PresenceTests
+{
+    static readonly TimeSpan Two = TimeSpan.FromMinutes(2);
+
+    [Fact] public void At_the_pc_when_used_recently() => Assert.True(PodBridge.Presence.IsAtPc(TimeSpan.FromSeconds(30), false, Two));
+    [Fact] public void Away_after_two_minutes_idle() => Assert.False(PodBridge.Presence.IsAtPc(TimeSpan.FromMinutes(3), false, Two));
+    [Fact] public void Away_when_locked_even_if_just_used() => Assert.False(PodBridge.Presence.IsAtPc(TimeSpan.Zero, true, Two));
+    [Fact] public void Assume_present_when_idle_time_is_unknown() => Assert.True(PodBridge.Presence.IsAtPc(null, false, Two));
+    [Fact] public void Idle_time_is_readable() => Assert.NotNull(PodBridge.Presence.Idle);
+}

@@ -8,6 +8,10 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.12.5"] = new[]
+        {
+            "Connect cards only pop up while you're at the PC, not all night while you sleep with your AirPods in.",
+        },
         ["0.12.4"] = new[]
         {
             "Fixed: Spotify on this PC still pulled your AirPods over when it was only controlling music on your phone.",

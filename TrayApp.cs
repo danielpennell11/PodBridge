@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.4";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.5";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -82,6 +82,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         BuildMenu();
 
         Theme.Hook();
+        Presence.Start();
         Theme.Changed += () => Post(OnThemeChanged);
 
         _popup.PrimaryClicked += OnPopupPrimary;
@@ -794,7 +795,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         {
             d.LostAt = null;
             Log.Event($"{d.Name} left this PC and are still in your ears nearby: another device (your iPhone) took them.");
-            if (_s.MovedAwayCard && !_busy)
+            if (_s.MovedAwayCard && !_busy && !AwayFromPc("Moved to your iPhone"))
                 ShowPopup(d, PopupMode.Offer, "Moved to your iPhone", 12000, "Bring Back");
         }
         else
@@ -891,6 +892,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         if (!d.EndpointFound || _busy || _considering || _popup.IsShowing) return;
         if (DateTime.Now < d.SnoozeUntil) return;
         if ((d.SmoothedRssi ?? s.Rssi) < _s.PopupMinRssi || s.Rssi < _s.PopupMinRssi - 10) return;
+        if (AwayFromPc($"Connect {d.Name}")) return;
 
         // Need 2+ strong sightings within 3 s so a stray packet can't trigger it.
         d.OfferHits.Add(s.Time);
@@ -900,6 +902,29 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
 
         ConsiderOffer(d, s, caseJustOpened || s.Msg.InEarCount == 0);
     }
+
+    /// <summary>
+    /// True when you're not at the PC (locked, or no keyboard/mouse use for a couple of minutes),
+    /// so cards that ask you something stay away, e.g. while you fall asleep with your AirPods in.
+    /// Logs once per stretch away.
+    /// </summary>
+    bool AwayFromPc(string card)
+    {
+        if (Presence.AtPc || (_somethingPlaying && !Presence.Locked))
+        {
+            _awayLogged = false;
+            return false;
+        }
+        if (!_awayLogged)
+        {
+            _awayLogged = true;
+            Log.Event($"Not showing \"{card}\": you're away from the PC ({Presence.AwayReason()}). Cards wait until you're back.");
+        }
+        return true;
+    }
+
+    bool _awayLogged;
+    bool _somethingPlaying;
 
     void ConsiderOffer(DeviceState d, Sighting s, bool animate)
     {
@@ -968,11 +993,12 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
     async void PollMedia()
     {
         if (_mediaPolling) return;
-        if (_s.WhenPlayingMode == "Off") { _playingBefore = null; return; }
         _mediaPolling = true;
         try
         {
             var now = await _media.PlayingAppsAsync();
+            _somethingPlaying = now.Count > 0; // watching a video counts as being at the PC
+            if (_s.WhenPlayingMode == "Off") { _playingBefore = null; return; }
             var before = _playingBefore;
             _playingBefore = now;
             if (before == null) return; // first look: just remember what's already playing
@@ -1009,6 +1035,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
                 return;
             }
             if (_popup.IsShowing) return;
+            if (AwayFromPc("Playing on this PC")) return;
             if (!await PlayingHereAsync(appId) || _popup.IsShowing || _devices.Any(x => x.Connected)) return;
             _lastAutoConnect = DateTime.Now;
             Log.Event($"{appId} started playing; offering to connect {near.Name}.");

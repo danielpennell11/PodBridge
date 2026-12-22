@@ -44,7 +44,6 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         if (!Visible) return;
         _tween.Stop();
         Hide();
-        _glass.Clear();
         LastHidden = DateTime.Now;
     }
 
@@ -54,7 +53,7 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         Bind(devices, busy);
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
         _rest = new Point(area.Right - Width - S(12), area.Bottom - Height - S(12));
-        _glass.Capture(new Rectangle(_rest.X, _rest.Y - S(200), Width, Height + S(200) + S(14)));
+        _glass.Apply(Handle);
         Opacity = 0;
         Location = new Point(_rest.X, _rest.Y + S(14));
         Show();
@@ -65,7 +64,6 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         {
             Opacity = k;
             Location = new Point(_rest.X, (int)(startY + (_rest.Y - startY) * k));
-            Invalidate(true);
         });
     }
 
@@ -108,9 +106,10 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         Invalidate();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => GlassCanvas.Paint(this, e, Render);
+
+    void Render(Graphics g)
     {
-        var g = e.Graphics;
         var t = Theme.Current;
         PaintBackdrop(g);
         Draw.Text(g, "AirPods", Theme.Title(14f), new Rectangle(S(20), S(14), S(200), S(28)), t.Text);
@@ -122,7 +121,8 @@ internal sealed class FlyoutForm : Form, IBackdropHost
         }
     }
 
-    public void PaintBackdrop(Graphics g) => _glass.Paint(g, Location, ClientSize);
+    public void PaintBackdrop(Graphics g) => _glass.Paint(g, ClientSize);
+    public bool SeeThrough => _glass.Live;
 
     protected override CreateParams CreateParams
     {
@@ -143,7 +143,7 @@ internal sealed class FlyoutForm : Form, IBackdropHost
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _tween.Dispose(); _glass.Dispose(); _tips.Dispose(); }
+        if (disposing) { _tween.Dispose(); _tips.Dispose(); }
         base.Dispose(disposing);
     }
 }
@@ -193,13 +193,16 @@ internal sealed class DeviceTile : Control, IBackdropHost
         var t = Theme.Current;
         Backdrop.PaintBehind(this, g);
         Draw.Smooth(g);
-        var card = Glass.Enabled ? Color.FromArgb(t.Dark ? 215 : 225, t.Card) : t.Card;
+        var card = SeeThrough ? Color.FromArgb(t.Dark ? 215 : 225, t.Card) : t.Card;
         Draw.FillRounded(g, card, new RectangleF(0, 0, Width - 0.5f, Height - 0.5f), S(14));
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    public bool SeeThrough => Parent is IBackdropHost { SeeThrough: true };
+
+    protected override void OnPaint(PaintEventArgs e) => GlassCanvas.Paint(this, e, Render);
+
+    void Render(Graphics g)
     {
-        var g = e.Graphics;
         var t = Theme.Current;
         PaintBackdrop(g);
 

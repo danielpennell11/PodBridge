@@ -94,11 +94,7 @@ internal sealed class PopupForm : Form, IBackdropHost
 
         if (!Visible || _hiding)
         {
-            if (!Visible)
-            {
-                // Snapshot what's behind the card (with room for the slide-in and for the card growing).
-                _glass.Capture(new Rectangle(_restLocation.X, _restLocation.Y - S(160), Width, Height + S(160) + S(18)));
-            }
+            if (!Visible) _glass.Apply(Handle);
             _hiding = false;
             Opacity = 0;
             Location = new Point(_restLocation.X, _restLocation.Y + S(18));
@@ -109,7 +105,6 @@ internal sealed class PopupForm : Form, IBackdropHost
             {
                 Opacity = k;
                 Location = new Point(_restLocation.X, (int)(startY + (_restLocation.Y - startY) * k));
-                Invalidate(true); // keep the glass lined up with the screen while sliding
             });
         }
         else
@@ -131,9 +126,19 @@ internal sealed class PopupForm : Form, IBackdropHost
             if (!_hiding) return;
             Hide();
             _frameTimer.Stop();
-            _glass.Clear();
             _hiding = false;
         });
+    }
+
+    public void ThemeChanged()
+    {
+        BackColor = Theme.Current.Window;
+        if (Visible)
+        {
+            _glass.Apply(Handle);
+            Native.StylePopup(Handle); // border colour
+        }
+        Invalidate(true);
     }
 
     void LayoutCard()
@@ -159,9 +164,10 @@ internal sealed class PopupForm : Form, IBackdropHost
         ClientSize = new Size(w, y);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => GlassCanvas.Paint(this, e, Render);
+
+    void Render(Graphics g)
     {
-        var g = e.Graphics;
         var t = Theme.Current;
         PaintBackdrop(g);
         if (_c == null) return;
@@ -187,7 +193,8 @@ internal sealed class PopupForm : Form, IBackdropHost
             new Rectangle(S(20), _subtitleTop, w - S(40), S(22)), _c.Warning ? t.Red : t.SubText);
     }
 
-    public void PaintBackdrop(Graphics g) => _glass.Paint(g, Location, ClientSize);
+    public void PaintBackdrop(Graphics g) => _glass.Paint(g, ClientSize);
+    public bool SeeThrough => _glass.Live;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -215,7 +222,6 @@ internal sealed class PopupForm : Form, IBackdropHost
             _autoClose.Dispose();
             _frameTimer.Dispose();
             _tween.Dispose();
-            _glass.Dispose();
         }
         base.Dispose(disposing);
     }

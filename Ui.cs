@@ -39,7 +39,9 @@ internal static class Draw
     public static void Text(Graphics g, string text, Font font, Rectangle r, Color c,
                             TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter)
     {
-        TextRenderer.DrawText(g, text, font, r, c, flags | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        flags |= TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+        if (GlassCanvas.Is(g)) GlassCanvas.Text(g, text, font, r, c, flags);
+        else TextRenderer.DrawText(g, text, font, r, c, flags);
     }
 
     public static void Centered(Graphics g, string text, Font font, Rectangle r, Color c) =>
@@ -97,7 +99,7 @@ internal static class Draw
         int glyphW = (int)(glyphH * 2.1f);
         string value = pct is int p ? $"{p}%" : "—";
         var valueFont = Theme.BodyStrong(9.75f);
-        var valueSize = TextRenderer.MeasureText(g, value, valueFont, Size.Empty, TextFormatFlags.NoPadding);
+        var valueSize = TextRenderer.MeasureText(value, valueFont, Size.Empty, TextFormatFlags.NoPadding);
         int gap = Math.Max(4, glyphH / 3);
         int total = glyphW + gap + valueSize.Width;
         int x = r.X + (r.Width - total) / 2;
@@ -304,11 +306,12 @@ internal sealed class PillButton : PaintedControl
         return new Size(sz.Width + height, height);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => GlassCanvas.Paint(this, e, Render);
+
+    void Render(Graphics g)
     {
-        PaintParentBackground(e);
+        Backdrop.PaintBehind(this, g);
         var t = Theme.Current;
-        var g = e.Graphics;
         Draw.Smooth(g);
         var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
 
@@ -353,11 +356,12 @@ internal sealed class IconButton : PaintedControl
 
     public IconButton(Glyph glyph) { Glyph = glyph; }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => GlassCanvas.Paint(this, e, Render);
+
+    void Render(Graphics g)
     {
-        PaintParentBackground(e);
+        Backdrop.PaintBehind(this, g);
         var t = Theme.Current;
-        var g = e.Graphics;
         Draw.Smooth(g);
         var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         var back = Pressed ? t.FillPressed : Hover ? t.Fill : Color.FromArgb(t.Dark ? 60 : 0, t.Fill);

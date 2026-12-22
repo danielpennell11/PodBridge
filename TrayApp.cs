@@ -8,7 +8,7 @@ internal enum PopupMode { None, Offer, Info, LowBattery }
 /// <summary>Ties everything together: tray, scanner, connections, popup, flyout, ear detection.</summary>
 internal sealed class TrayApp : ApplicationContext, IAppHost
 {
-    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.5";
+    static readonly string Version = typeof(TrayApp).Assembly.GetName().Version?.ToString(3) ?? "0.12.6";
 
     readonly AppSettings _s;
     readonly Control _ui = new();
@@ -196,8 +196,7 @@ internal sealed class TrayApp : ApplicationContext, IAppHost
         oldIdle.Dispose();
         oldConnected.Dispose();
         if (_flyout.Visible) _flyout.HideFlyout();
-        _popup.BackColor = Theme.Current.Window;
-        _popup.Invalidate(true);
+        _popup.ThemeChanged();
     }
 
     void OpenSettings(int page = 0)

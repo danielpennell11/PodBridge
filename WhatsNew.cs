@@ -8,6 +8,10 @@ internal static class WhatsNew
 {
     static readonly Dictionary<string, string[]> Notes = new()
     {
+        ["0.12.6"] = new[]
+        {
+            "The frosted glass behind the popup and tray panel is now live: it follows whatever is behind it.",
+        },
         ["0.12.5"] = new[]
         {
             "Connect cards only pop up while you're at the PC, not all night while you sleep with your AirPods in.",

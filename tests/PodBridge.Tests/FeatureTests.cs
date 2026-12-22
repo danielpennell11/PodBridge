@@ -154,3 +154,55 @@ public class PresenceTests
     [Fact] public void Assume_present_when_idle_time_is_unknown() => Assert.True(PodBridge.Presence.IsAtPc(null, false, Two));
     [Fact] public void Idle_time_is_readable() => Assert.NotNull(PodBridge.Presence.Idle);
 }
+
+/// <summary>Drawing on see-through windows: Windows' own text drawing leaves holes in the transparency.</summary>
+public class GlassCanvasTests
+{
+    static Bitmap DrawText(Color back, Color text)
+    {
+        var bmp = new Bitmap(200, 40, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        GlassCanvas.DrawOn(bmp, g =>
+        {
+            g.Clear(back);
+            Draw.Text(g, "AirPods", Theme.Title(14f), new Rectangle(0, 0, 200, 40), text);
+        });
+        return bmp;
+    }
+
+    [Theory]
+    [InlineData(29, 29, 31)]    // light mode text
+    [InlineData(245, 245, 247)] // dark mode text
+    [InlineData(255, 59, 48)]   // warning
+    public void Text_is_solid_and_the_right_colour(int r, int g, int b)
+    {
+        using var bmp = DrawText(Color.Transparent, Color.FromArgb(r, g, b));
+        var solid = Pixels(bmp).Where(p => p.A == 255).ToList();
+        Assert.NotEmpty(solid);
+        Assert.All(solid, p => Assert.True(Math.Abs(p.R - r) <= 1 && Math.Abs(p.G - g) <= 1 && Math.Abs(p.B - b) <= 1, p.ToString()));
+    }
+
+    [Fact]
+    public void Text_never_makes_the_glass_more_see_through()
+    {
+        using var bmp = DrawText(Color.FromArgb(196, 250, 250, 252), Color.FromArgb(29, 29, 31));
+        Assert.All(Pixels(bmp), p => Assert.True(p.A >= 195, p.ToString()));
+        Assert.Equal(196, bmp.GetPixel(199, 39).A); // untouched away from the text
+    }
+
+    [Fact]
+    public void Only_a_canvas_gets_the_special_text_drawing()
+    {
+        using var bmp = new Bitmap(10, 10);
+        using var plain = Graphics.FromImage(bmp);
+        Assert.False(GlassCanvas.Is(plain));
+        GlassCanvas.DrawOn(bmp, g => Assert.True(GlassCanvas.Is(g)));
+        Assert.False(GlassCanvas.Is(plain));
+    }
+
+    static IEnumerable<Color> Pixels(Bitmap b)
+    {
+        for (int y = 0; y < b.Height; y++)
+            for (int x = 0; x < b.Width; x++)
+                yield return b.GetPixel(x, y);
+    }
+}
